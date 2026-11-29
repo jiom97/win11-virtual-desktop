@@ -7585,30 +7585,59 @@ if(window.visualViewport) window.visualViewport.addEventListener('resize', __onR
 <div id="powerVeil"><div class="pv-txt" style="display:none">正在关机…</div></div>
 <!-- 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 -->
 <script>
-/* 全局屏幕水印：整块画面覆盖斜向重复文字，录制/截图都会带上，且不影响任何点击 */
-(function(){
-  try{
-    var L1 = '孩子只是一个初中生，做这这个实在不容易';
-    var L2 = '不要窃取我的劳动果实啊www 狼哭';
-    var W = 400, H = 230, FS = 14;
-    function line(txt, x, y, fill){
-      return '<text x="' + x + '" y="' + y + '" fill="' + fill + '">' + txt + '</text>';
+(function(w,d,n){
+  var k =
+    'cG9zaXRpb246Zml4ZWQ7bGVmdDowO3RvcDowO3dpZHRoOjEwMCU7aGVpZ2h0OjEwMCU7ei1pbmRleDoyMTQ3NDgzMDAwO3BvaW50ZXItZXZlbn' +
+    'RzOm5vbmU7b3BhY2l0eTouMjY7YmFja2dyb3VuZC1pbWFnZTp1cmwoImRhdGE6aW1hZ2Uvc3ZnK3htbDtjaGFyc2V0PXV0Zi04LCUzQ3N2ZyUy' +
+    'MHhtbG5zJTNEJTIyaHR0cCUzQSUyRiUyRnd3dy53My5vcmclMkYyMDAwJTJGc3ZnJTIyJTIwd2lkdGglM0QlMjI0MDAlMjIlMjBoZWlnaHQlM0' +
+    'QlMjIyMzAlMjIlM0UlM0NnJTIwdHJhbnNmb3JtJTNEJTIycm90YXRlKC0yNCUyMDIwMCUyMDExNSklMjIlMjBmb250LWZhbWlseSUzRCUyMk1p' +
+    'Y3Jvc29mdCUyMFlhSGVpJTJDUGluZ0ZhbmclMjBTQyUyQ0hpcmFnaW5vJTIwU2FucyUyMEdCJTJDc2Fucy1zZXJpZiUyMiUyMGZvbnQtc2l6ZS' +
+    'UzRCUyMjE0JTIyJTIwbGV0dGVyLXNwYWNpbmclM0QlMjIxLjIlMjIlM0UlM0N0ZXh0JTIweCUzRCUyMjQxJTIyJTIweSUzRCUyMjk3JTIyJTIw' +
+    'ZmlsbCUzRCUyMnJnYmEoMCUyQzAlMkMwJTJDMC4zMiklMjIlM0UlRTUlQUQlQTklRTUlQUQlOTAlRTUlOEYlQUElRTYlOTglQUYlRTQlQjglOD' +
+    'AlRTQlQjglQUElRTUlODglOUQlRTQlQjglQUQlRTclOTQlOUYlRUYlQkMlOEMlRTUlODElOUElRTglQkYlOTklRTglQkYlOTklRTQlQjglQUEl' +
+    'RTUlQUUlOUUlRTUlOUMlQTglRTQlQjglOEQlRTUlQUUlQjklRTYlOTglOTMlM0MlMkZ0ZXh0JTNFJTNDdGV4dCUyMHglM0QlMjI0MCUyMiUyMH' +
+    'klM0QlMjI5NiUyMiUyMGZpbGwlM0QlMjJyZ2JhKDI1NSUyQzI1NSUyQzI1NSUyQzAuNjYpJTIyJTNFJUU1JUFEJUE5JUU1JUFEJTkwJUU1JThG' +
+    'JUFBJUU2JTk4JUFGJUU0JUI4JTgwJUU0JUI4JUFBJUU1JTg4JTlEJUU0JUI4JUFEJUU3JTk0JTlGJUVGJUJDJThDJUU1JTgxJTlBJUU4JUJGJT' +
+    'k5JUU4JUJGJTk5JUU0JUI4JUFBJUU1JUFFJTlFJUU1JTlDJUE4JUU0JUI4JThEJUU1JUFFJUI5JUU2JTk4JTkzJTNDJTJGdGV4dCUzRSUzQ3Rl' +
+    'eHQlMjB4JTNEJTIyNDElMjIlMjB5JTNEJTIyMTIzJTIyJTIwZmlsbCUzRCUyMnJnYmEoMCUyQzAlMkMwJTJDMC4zMiklMjIlM0UlRTQlQjglOE' +
+    'QlRTglQTYlODElRTclQUElODMlRTUlOEYlOTYlRTYlODglOTElRTclOUElODQlRTUlOEElQjMlRTUlOEElQTglRTYlOUUlOUMlRTUlQUUlOUUl' +
+    'RTUlOTUlOEF3d3clMjAlRTclOEIlQkMlRTUlOTMlQUQlM0MlMkZ0ZXh0JTNFJTNDdGV4dCUyMHglM0QlMjI0MCUyMiUyMHklM0QlMjIxMjIlMj' +
+    'IlMjBmaWxsJTNEJTIycmdiYSgyNTUlMkMyNTUlMkMyNTUlMkMwLjY2KSUyMiUzRSVFNCVCOCU4RCVFOCVBNiU4MSVFNyVBQSU4MyVFNSU4RiU5' +
+    'NiVFNiU4OCU5MSVFNyU5QSU4NCVFNSU4QSVCMyVFNSU4QSVBOCVFNiU5RSU5QyVFNSVBRSU5RSVFNSU5NSU4QXd3dyUyMCVFNyU4QiVCQyVFNS' +
+    'U5MyVBRCUzQyUyRnRleHQlM0UlM0MlMkZnJTNFJTNDJTJGc3ZnJTNFIik7YmFja2dyb3VuZC1yZXBlYXQ6cmVwZWF0O2JhY2tncm91bmQtc2l6' +
+    'ZTo0MDBweCAyMzBweDs=';
+  function S(x){
+    var b = atob(x), a = new Uint8Array(b.length), i = 0;
+    for(; i < b.length; i++) a[i] = b.charCodeAt(i);
+    return new TextDecoder().decode(a);
+  }
+  function P(){
+    var e = d.getElementById(n);
+    if(!e){
+      e = d.createElement('div');
+      e.id = n;
+      e.setAttribute('aria-hidden', 'true');
+      (d.body || d.documentElement).appendChild(e);
     }
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '">' +
-      '<g transform="rotate(-24 200 115)" font-family="Microsoft YaHei,PingFang SC,Hiragino Sans GB,sans-serif" font-size="' + FS + '" letter-spacing="1.2">' +
-      line(L1, 41, 97, 'rgba(0,0,0,0.32)') + line(L1, 40, 96, 'rgba(255,255,255,0.66)') +
-      line(L2, 41, 123, 'rgba(0,0,0,0.32)') + line(L2, 40, 122, 'rgba(255,255,255,0.66)') +
-      '</g></svg>';
-    var el = document.createElement('div');
-    el.id = 'gwm';
-    el.setAttribute('aria-hidden', 'true');
-    el.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;' +
-      'z-index:2147483000;pointer-events:none;opacity:.26;' +
-      'background-image:url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '");' +
-      'background-repeat:repeat;background-size:' + W + 'px ' + H + 'px;';
-    document.body.appendChild(el);
-  }catch(err){}
-})();
+    e.style.cssText = S(k);
+    return e;
+  }
+  function C(){
+    var e = d.getElementById(n);
+    if(!e){ P(); return; }
+    var c = w.getComputedStyle(e);
+    if(c.display === 'none' || c.visibility === 'hidden' || c.opacity === '0' || parseFloat(c.opacity || 1) < 0.05 ||
+       e.style.pointerEvents !== 'none' || parseFloat(c.zIndex || 0) < 2147480000){ P(); }
+  }
+  try{
+    P();
+    setInterval(function(){ try{ C(); }catch(x){} }, 900);
+    if(w.MutationObserver){
+      new MutationObserver(function(){ try{ if(!d.getElementById(n)) P(); }catch(x){} })
+        .observe(d.documentElement, { childList:true, subtree:true });
+    }
+  }catch(e){}
+})(window, document, 'v7q3');
 </script>
 </body>
 </html>
