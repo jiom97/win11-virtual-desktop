@@ -1,0 +1,30 @@
+name: import-html
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download single-file build
+        run: |
+          curl -L --retry 3 --retry-delay 2 -o index.html "https://aka.doubaocdn.com/s/MMC28cIro7"
+          curl -L --retry 3 --retry-delay 2 -o cover.png "https://aka.doubaocdn.com/s/Anq3v5zmGk"
+          ls -l index.html cover.png
+          head -c 120 index.html
+
+      - name: Commit files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add index.html cover.png
+          git commit -m "build: import desktop html + cover" || echo "nothing to commit"
+          git push
