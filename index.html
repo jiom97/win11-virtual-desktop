@@ -42,6 +42,12 @@ html,body{width:100%;height:100%;overflow:hidden;-webkit-tap-highlight-color:tra
 .desk-icon .di{font-size:32px;line-height:1;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))}
 .desk-icon .dn{font-size:11.5px;text-align:center;line-height:1.3;text-shadow:0 1px 3px rgba(0,0,0,.85)}
 
+/* 框选：按住空白处拉出的选择框（鼠标 / 触屏通用） */
+.marquee{position:absolute;z-index:4;pointer-events:none;box-sizing:border-box;
+  border:1px solid rgba(140,200,255,.95);background:rgba(0,120,215,.24);
+  border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.18) inset}
+body.marqueeOn,body.marqueeOn *{cursor:crosshair}
+
 /* ---------- 小游戏 ---------- */
 .gm{height:100%;display:flex;flex-direction:column;background:#1c1c1c;color:#eaeaea;padding:10px;gap:8px;box-sizing:border-box;overflow:auto;font-size:12.5px}
 .gm-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -6354,6 +6360,37 @@ function deleteDesk(i){
   toast('已移到回收站：' + (d.name || d.label));
 }
 
+/* 批量删除（框选 / 多选后用） */
+function deleteDeskMany(idxs){
+  var seen = {}, list = [];
+  (idxs || []).forEach(function(i){ if(!seen[i] && DESK[i]){ seen[i] = 1; list.push(i); } });
+  if(!list.length) return;
+  list.sort(function(a, b){ return b - a; });
+  var n = 0;
+  list.forEach(function(i){
+    var d = DESK[i]; if(!d) return;
+    if(d.kind === 'file'){
+      var fl = FS[DESK_FS_PATH] || [];
+      for(var k = 0; k < fl.length; k++){ if(fl[k].name === d.name){ fl.splice(k, 1); break; } }
+    }
+    rbAdd({
+      name: d.name || d.label,
+      from: '桌面',
+      fromPath: DESK_FS_PATH,
+      type: d.type || 'file',
+      size: d.meta || '—',
+      sizeRaw: d.meta || '',
+      icon: d.icon === 'folderPlain' ? 'folder' : 'fileTxt'
+    }, d);
+    n++;
+    DESK.splice(i, 1);
+  });
+  saveFS();
+  renderDeskIcons();
+  saveDeskPos();
+  toast('已移到回收站：共 ' + n + ' 个项目');
+}
+
 async function renameDesk(i){
   var d = DESK[i]; if(!d) return;
   if(d.kind !== 'file'){ toast('系统图标不能重命名'); return; }
@@ -6531,6 +6568,12 @@ DISK.bind();
     var el = e.target.closest('.desk-icon'); if(!el) return;
     var i = +el.dataset.i, d = DESK[i];
     if(!d) return;
+    /* 已经多选时按住其中一个：整组一起拖 */
+    if(el.classList.contains('sel') && box.querySelectorAll('.desk-icon.sel').length > 1){
+      e.preventDefault();
+      startGroupDrag(e, el, i);
+      return;
+    }
     if(d.col === undefined){ ensurePositions(); applyDeskPos(el, d); }
     var p0 = deskPt(e.clientX, e.clientY);
     var o = deskPos(d);
@@ -6643,6 +6686,174 @@ DISK.bind();
     deskDrag = { i: i, moved: false };
   });
 
+  /* ===== 框选：在空白处按住拖动，像 Windows 一样拉出方框多选（鼠标 / 触屏通用） ===== */
+  var mqEl = null, mqState = null;
+
+  function selIcons(){ return Array.prototype.slice.call(box.querySelectorAll('.desk-icon.sel')); }
+  function clearSel(){ Array.prototype.forEach.call(box.querySelectorAll('.desk-icon.sel'), function(n){ n.classList.remove('sel'); }); }
+
+  function mqStart(e){
+    if(mqState) return;
+    if(e.target.closest('.desk-icon')) return;
+    if(e.target.closest('.win') || e.target.closest('.taskbar') || e.target.closest('.start') ||
+       e.target.closest('.quick') || e.target.closest('.ctx')) return;
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    hideCtx();
+    var p = deskPt(e.clientX, e.clientY);
+    var add = !!(e.ctrlKey || e.metaKey || e.shiftKey);
+    mqState = { sx: p.x, sy: p.y, x: p.x, y: p.y, add: add, moved: false, base: add ? selIcons() : [] };
+    if(!add) clearSel();
+    try{ if(box.setPointerCapture && e.pointerId !== undefined) box.setPointerCapture(e.pointerId); }catch(err){}
+    window.addEventListener('pointermove', mqMove);
+    window.addEventListener('pointerup', mqEnd);
+    window.addEventListener('pointercancel', mqCancel);
+  }
+
+  function mqRect(){
+    var x1 = Math.min(mqState.sx, mqState.x), x2 = Math.max(mqState.sx, mqState.x);
+    var y1 = Math.min(mqState.sy, mqState.y), y2 = Math.max(mqState.sy, mqState.y);
+    return { l:x1, t:y1, r:x2, b:y2, w:x2 - x1, h:y2 - y1 };
+  }
+
+  function mqPaint(){
+    if(!mqEl){
+      mqEl = document.createElement('div');
+      mqEl.className = 'marquee';
+      box.appendChild(mqEl);
+    }
+    var r = mqRect();
+    mqEl.style.left = r.l + 'px';
+    mqEl.style.top = r.t + 'px';
+    mqEl.style.width = r.w + 'px';
+    mqEl.style.height = r.h + 'px';
+  }
+
+  function mqApply(){
+    var r = mqRect(), hits = {};
+    Array.prototype.forEach.call(box.querySelectorAll('.desk-icon'), function(el){
+      var d = DESK[+el.dataset.i];
+      if(!d) return;
+      var l = parseFloat(el.style.left) || 0, t = parseFloat(el.style.top) || 0;
+      var w = el.offsetWidth, h = el.offsetHeight;
+      if(l < r.r && l + w > r.l && t < r.b && t + h > r.t) hits[el.dataset.i] = 1;
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.desk-icon'), function(el){
+      var on = mqState.add ? (!!hits[el.dataset.i] || mqState.base.indexOf(el) >= 0) : !!hits[el.dataset.i];
+      el.classList.toggle('sel', on);
+    });
+  }
+
+  function mqMove(e){
+    if(!mqState) return;
+    var p = deskPt(e.clientX, e.clientY);
+    mqState.x = p.x; mqState.y = p.y;
+    var dx = mqState.x - mqState.sx, dy = mqState.y - mqState.sy;
+    if(!mqState.moved){
+      if(Math.abs(dx) + Math.abs(dy) < (IS_TOUCH || e.pointerType === 'touch' ? 8 : 4)) return;
+      mqState.moved = true;
+      document.body.classList.add('marqueeOn');
+    }
+    mqPaint();
+    mqApply();
+    if(e.cancelable) e.preventDefault();
+  }
+
+  function mqFinish(){
+    window.removeEventListener('pointermove', mqMove);
+    window.removeEventListener('pointerup', mqEnd);
+    window.removeEventListener('pointercancel', mqCancel);
+    document.body.classList.remove('marqueeOn');
+    if(mqEl && mqEl.parentNode) mqEl.parentNode.removeChild(mqEl);
+    mqEl = null;
+    var res = { moved: !!(mqState && mqState.moved), count: selIcons().length };
+    mqState = null;
+    return res;
+  }
+
+  function mqEnd(){
+    var res = mqFinish();
+    deskDrag = { i: -1, moved: res.moved };
+    if(res.moved && res.count > 1) toast('已选中 ' + res.count + ' 个项目');
+  }
+
+  function mqCancel(){ mqFinish(); }
+
+  box.addEventListener('pointerdown', mqStart);
+
+  /* ===== 多选后按住其中一个拖动：整组一起移动 ===== */
+  function startGroupDrag(e, el, i){
+    var group = [];
+    Array.prototype.forEach.call(box.querySelectorAll('.desk-icon.sel'), function(n){
+      var k = +n.dataset.i, dd = DESK[k];
+      if(!dd) return;
+      if(dd.col === undefined){ ensurePositions(); applyDeskPos(n, dd); }
+      group.push({ i:k, el:n, d:dd, o: deskPos(dd) });
+    });
+    if(!group.length) return;
+    var p0 = deskPt(e.clientX, e.clientY);
+    var moved = false, TH = IS_TOUCH ? 14 : 6;
+    group.forEach(function(g){ g.el.style.zIndex = '6'; });
+
+    function cleanup(){
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      group.forEach(function(g){ g.el.classList.remove('dragging'); g.el.style.zIndex = ''; });
+    }
+
+    function move(ev){
+      var p = deskPt(ev.clientX, ev.clientY);
+      var dx = p.x - p0.x, dy = p.y - p0.y;
+      if(!moved && Math.abs(dx) + Math.abs(dy) > TH){
+        moved = true;
+        group.forEach(function(g){ g.el.classList.add('dragging'); });
+      }
+      if(!moved) return;
+      group.forEach(function(g){
+        var nl = Math.min(Math.max(0, g.o.left + dx), deskW() - g.el.offsetWidth);
+        var nt = Math.min(Math.max(0, g.o.top + dy), deskH() - TB_H - g.el.offsetHeight);
+        g.el.style.left = nl + 'px';
+        g.el.style.top = nt + 'px';
+      });
+    }
+
+    function up(){
+      var wasMoved = moved;
+      cleanup();
+      if(wasMoved){
+        /* 先把这一组从网格上摘下来，再逐个落位，避免互相占位导致弹回原处 */
+        group.forEach(function(g){ g.d.col = undefined; g.d.row = undefined; g.d.pinned = false; });
+        group.forEach(function(g){
+          var l = parseFloat(g.el.style.left) || 0, t = parseFloat(g.el.style.top) || 0;
+          var col = Math.round((l - PAD_X) / CELL_W);
+          var row = Math.round((t - PAD_Y) / CELL_H);
+          var spot = nearestFree(col, row, g.d);
+          g.d.col = spot.col; g.d.row = spot.row; g.d.pinned = true;
+        });
+        DESK.forEach(function(x){ if(x.col !== undefined && x.row !== undefined) x.pinned = true; });
+        var keep = group.map(function(g){ return g.i; });
+        layoutDesk();
+        renderDeskIcons();
+        Array.prototype.forEach.call(box.querySelectorAll('.desk-icon'), function(n){
+          if(keep.indexOf(+n.dataset.i) >= 0) n.classList.add('sel');
+        });
+        saveDeskPos();
+      }
+      deskDrag = { i: i, moved: wasMoved };
+    }
+
+    function cancel(){
+      cleanup();
+      group.forEach(function(g){ applyDeskPos(g.el, g.d); });
+      deskDrag = { i: i, moved: true };
+    }
+
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    deskDrag = { i: i, moved: false };
+  }
+
   box.addEventListener('dblclick', function(e){
     var el = e.target.closest('.desk-icon'); if(!el) return;
     if(deskDrag && deskDrag.moved) return;
@@ -6676,15 +6887,24 @@ DISK.bind();
     e.preventDefault();
     e.stopPropagation();
     var i = +el.dataset.i, d = DESK[i];
-    document.querySelectorAll('.desk-icon').forEach(function(n){ n.classList.remove('sel'); });
-    el.classList.add('sel');
+    var keepMulti = el.classList.contains('sel') && box.querySelectorAll('.desk-icon.sel').length > 1;
+    if(!keepMulti){
+      document.querySelectorAll('.desk-icon').forEach(function(n){ n.classList.remove('sel'); });
+      el.classList.add('sel');
+    }
     var items = [['打开', function(){ openDesk(i); }]];
     if(d && d.kind === 'file'){
       items.push(['重命名', function(){ renameDesk(i); }]);
       if(d.type === 'folder') items.push(['在资源管理器中打开', function(){ openDesk(i); }]);
     }
     items.push(['属性', function(){ showDeskProps(i); }]);
-    items.push(['删除', function(){ deleteDesk(i); }]);
+    if(keepMulti){
+      var idxs = selIcons().map(function(n){ return +n.dataset.i; });
+      items.push({sep:true});
+      items.push(['删除选中的 ' + idxs.length + ' 个项目', function(){ deleteDeskMany(idxs); }]);
+    } else {
+      items.push(['删除', function(){ deleteDesk(i); }]);
+    }
     showCtx(e.clientX, e.clientY, items);
   });
 })();
@@ -7363,6 +7583,33 @@ if(window.visualViewport) window.visualViewport.addEventListener('resize', __onR
 })();
 </script>
 <div id="powerVeil"><div class="pv-txt" style="display:none">正在关机…</div></div>
+<!-- 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 -->
+<script>
+/* 全局屏幕水印：整块画面覆盖斜向重复文字，录制/截图都会带上，且不影响任何点击 */
+(function(){
+  try{
+    var L1 = '孩子只是一个初中生，做这这个实在不容易';
+    var L2 = '不要窃取我的劳动果实啊www 狼哭';
+    var W = 400, H = 230, FS = 14;
+    function line(txt, x, y, fill){
+      return '<text x="' + x + '" y="' + y + '" fill="' + fill + '">' + txt + '</text>';
+    }
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '">' +
+      '<g transform="rotate(-24 200 115)" font-family="Microsoft YaHei,PingFang SC,Hiragino Sans GB,sans-serif" font-size="' + FS + '" letter-spacing="1.2">' +
+      line(L1, 41, 97, 'rgba(0,0,0,0.32)') + line(L1, 40, 96, 'rgba(255,255,255,0.66)') +
+      line(L2, 41, 123, 'rgba(0,0,0,0.32)') + line(L2, 40, 122, 'rgba(255,255,255,0.66)') +
+      '</g></svg>';
+    var el = document.createElement('div');
+    el.id = 'gwm';
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;' +
+      'z-index:2147483000;pointer-events:none;opacity:.26;' +
+      'background-image:url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '");' +
+      'background-repeat:repeat;background-size:' + W + 'px ' + H + 'px;';
+    document.body.appendChild(el);
+  }catch(err){}
+})();
+</script>
 </body>
 </html>
 
