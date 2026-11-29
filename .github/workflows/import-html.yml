@@ -23,7 +23,7 @@ jobs:
       - name: Fetch single-file build
         run: |
           mkdir -p site
-          curl -L --retry 3 --retry-delay 2 -o site/index.html "https://aka.doubaocdn.com/s/Ibt9c5G2z8"
+          curl -L --retry 3 --retry-delay 2 -o site/index.html "https://aka.doubaocdn.com/s/aN3ItW5VRO"
           curl -L --retry 3 --retry-delay 2 -o site/cover.png "https://aka.doubaocdn.com/s/Anq3v5zmGk"
           cp README.md site/README.md || true
           wc -c site/index.html site/cover.png
