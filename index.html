@@ -5994,6 +5994,10 @@ var DESK_FS_PATH = 'C:/Users/Administrator/Desktop';
 
 /* 显示隐藏文件：默认关闭；真实目录看 Hidden 属性，虚拟目录看名字以 . 开头 */
 var IS_TOUCH = ('ontouchstart' in window) || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+/* 输入模式跟着“最后一次按下的指针”走：手机/模拟器是 touch，电脑鼠标是 mouse，触屏笔记本也能自动切 */
+var LAST_POINTER = IS_TOUCH ? 'touch' : 'mouse';
+var lastOpenIdx = -1, lastOpenAt = 0;
+document.addEventListener('pointerdown', function(e){ if(e.pointerType) LAST_POINTER = e.pointerType; }, true);
 var SHOW_HIDDEN = false;
 try{ SHOW_HIDDEN = localStorage.getItem('showHidden') === '1'; }catch(e){}
 function isHiddenItem(it){
@@ -6631,6 +6635,8 @@ DISK.bind();
   box.addEventListener('dblclick', function(e){
     var el = e.target.closest('.desk-icon'); if(!el) return;
     if(deskDrag && deskDrag.moved) return;
+    /* 触摸屏走单击打开，别再叠一次双击，否则会开两个窗口 */
+    if(LAST_POINTER === 'touch' || IS_TOUCH) return;
     openDesk(+el.dataset.i);
   });
 
@@ -6638,7 +6644,20 @@ DISK.bind();
     var el = e.target.closest('.desk-icon'); if(!el) return;
     document.querySelectorAll('.desk-icon').forEach(function(n){ n.classList.remove('sel'); });
     el.classList.add('sel');
-    if(IS_TOUCH && !(deskDrag && deskDrag.moved)) openDesk(+el.dataset.i);
+    if(deskDrag && deskDrag.moved) return;
+    if(LAST_POINTER === 'touch' || IS_TOUCH){
+      var i2 = +el.dataset.i, now = Date.now();
+      if(i2 === lastOpenIdx && now - lastOpenAt < 350) return;   /* 双击的第二下不重复开 */
+      lastOpenIdx = i2; lastOpenAt = now;
+      openDesk(i2);
+    }
+  });
+
+  /* 键鼠：选中图标后回车打开 */
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Enter' || LAST_POINTER === 'touch') return;
+    var sel = document.querySelector('#deskIcons .desk-icon.sel');
+    if(sel) openDesk(+sel.dataset.i);
   });
 
   box.addEventListener('contextmenu', function(e){
