@@ -1,4 +1,4 @@
-name: import-html
+name: build-and-deploy
 
 on:
   push:
@@ -7,24 +7,54 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
 
 jobs:
-  import:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download single-file build
+      - name: Fetch single-file build
         run: |
-          curl -L --retry 3 --retry-delay 2 -o index.html "https://aka.doubaocdn.com/s/MMC28cIro7"
-          curl -L --retry 3 --retry-delay 2 -o cover.png "https://aka.doubaocdn.com/s/Anq3v5zmGk"
-          ls -l index.html cover.png
-          head -c 120 index.html
+          mkdir -p site
+          curl -L --retry 3 --retry-delay 2 -o site/index.html "https://aka.doubaocdn.com/s/UfIWQHYTY8"
+          curl -L --retry 3 --retry-delay 2 -o site/cover.png "https://aka.doubaocdn.com/s/Anq3v5zmGk"
+          cp README.md site/README.md || true
+          wc -c site/index.html site/cover.png
 
-      - name: Commit files
+      - name: Refresh repo copy
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          cp site/index.html index.html
+          cp site/cover.png cover.png
           git add index.html cover.png
-          git commit -m "build: import desktop html + cover" || echo "nothing to commit"
-          git push
+          git commit -m "build: refresh single-file desktop" || echo "nothing to commit"
+          git push || true
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+        with:
+          enablement: true
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
