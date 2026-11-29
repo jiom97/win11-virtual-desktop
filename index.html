@@ -7000,7 +7000,6 @@ deskEl.addEventListener('contextmenu', function(e){
   var items = [];
   DESK_CTX.forEach(function(x){ items.push(x); });
   items.push({sep:true});
-  items.push({t:'显示隐藏文件：' + (SHOW_HIDDEN ? '开' : '关'), fn:function(){ toggleHidden(); }});
   items.push({t:'导入文件…', fn:function(){ importPickFiles(); }});
   showCtx(e.clientX, e.clientY, items);
 });
