@@ -1,10 +1,17 @@
+<!--
+  孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭
+-->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<!--
+  孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭
+-->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>虚拟桌面 · 触屏版</title>
+<!-- 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 -->
 <style>
 :root{--tb-h:48px;color-scheme:dark}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -1111,9 +1118,12 @@ body.mobile.ready #mobileTip{display:flex;position:fixed;left:50%;top:14px;trans
   </div>
 </div>
 
+<!-- 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 -->
 <script>
 (function(){
 "use strict";
+
+/* 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 */
 
 /* ==================== 基础工具 ==================== */
 var $ = function(s,r){ return (r||document).querySelector(s); };
@@ -1501,6 +1511,7 @@ var APPS = {
 };
 
 /* ==================== 小游戏 ==================== */
+/* 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 */
 function gmLS(k, v){
   try{
     if(v === undefined) return localStorage.getItem(k);
@@ -6909,6 +6920,7 @@ quickEl.addEventListener('click', function(e){
 });
 
 /* ==================== 右键菜单 ==================== */
+/* 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 */
 var ctxEl = $('#ctxMenu');
 
 var DESK_CTX = [
@@ -6941,10 +6953,16 @@ function ctxDefault(k){
   };
 }
 
+function ctxNorm(e){
+  if(!e) return null;
+  if(Array.isArray(e)) return {t: e[0], fn: e[1]};
+  if(e.sep) return {sep: true};
+  return {t: e.t, k: e.k, fn: e.fn};
+}
 function showCtx(x, y, extra){
   var items = [];
   if(extra){
-    extra.forEach(function(e){ items.push({t: e[0], fn: e[1]}); });
+    extra.forEach(function(e){ var n = ctxNorm(e); if(n) items.push(n); });
   } else {
     items = DESK_CTX.slice();
   }
@@ -6953,17 +6971,20 @@ function showCtx(x, y, extra){
   if(!extra) html += '<div class="ctx-title">桌面</div>';
   items.forEach(function(it, i){
     if(it.sep){ html += '<div class="ctx-sep"></div>'; return; }
-    ctxHandlers['i' + i] = it.fn || ctxDefault(it.k);
-    html += '<div class="ctx-item" data-idx="i' + i + '">' + it.t + '</div>';
+    ctxHandlers['i' + i] = it.fn || (it.k ? ctxDefault(it.k) : function(){});
+    html += '<div class="ctx-item" data-idx="i' + i + '">' + (it.t || '') + '</div>';
   });
   ctxEl.innerHTML = html;
   ctxEl.style.display = 'block';
+  ctxEl.style.maxHeight = Math.max(120, deskH() - TB_H - 12) + 'px';
+  ctxEl.style.overflowY = 'auto';
   var p = deskPt(x, y);
   var W = deskW(), H = deskH();
   ctxEl.style.left = Math.max(4, Math.min(p.x, W - ctxEl.offsetWidth - 6)) + 'px';
   ctxEl.style.top  = Math.max(4, Math.min(p.y, H - TB_H - ctxEl.offsetHeight - 6)) + 'px';
 }
-function hideCtx(){ ctxEl.style.display = 'none'; }
+function hideCtx(){ if(ctxEl) ctxEl.style.display = 'none'; }
+function ctxOpen(){ return ctxEl && ctxEl.style.display === 'block'; }
 
 function openSettingsPage(k){
   SET_CUR = k;
@@ -6990,6 +7011,31 @@ ctxEl.addEventListener('click', function(e){
   hideCtx();
   if(fn) fn();
 });
+
+/* 点菜单外的任何地方 / Esc / 滚轮 / 窗口变化，都要能把菜单关掉 */
+document.addEventListener('pointerdown', function(e){
+  if(!ctxOpen()) return;
+  if(ctxEl.contains(e.target)) return;
+  hideCtx();
+}, true);
+document.addEventListener('mousedown', function(e){
+  if(!ctxOpen()) return;
+  if(ctxEl.contains(e.target)) return;
+  hideCtx();
+}, true);
+document.addEventListener('touchstart', function(e){
+  if(!ctxOpen()) return;
+  if(ctxEl.contains(e.target)) return;
+  hideCtx();
+}, {capture: true, passive: true});
+document.addEventListener('keydown', function(e){
+  if(e.key === 'Escape' && ctxOpen()) hideCtx();
+});
+document.addEventListener('scroll', function(){ if(ctxOpen()) hideCtx(); }, true);
+document.addEventListener('wheel', function(){ if(ctxOpen()) hideCtx(); }, {passive: true});
+window.addEventListener('resize', function(){ hideCtx(); });
+window.addEventListener('orientationchange', function(){ hideCtx(); });
+window.addEventListener('blur', function(){ hideCtx(); });
 
 /* ==================== 启动页：屏幕方向 / 手机横屏 ==================== */
 function enterMode(mode){
@@ -7314,12 +7360,14 @@ window.addEventListener('resize', __onResize);
 window.addEventListener('orientationchange', __onResize);
 if(window.visualViewport) window.visualViewport.addEventListener('resize', __onResize);
 
+/* 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 */
 })();
 </script>
 <div id="powerVeil"><div class="pv-txt" style="display:none">正在关机…</div></div>
 </body>
 </html>
 
+<!-- 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 -->
 <script>
 if(/[?&]auto/.test(location.search)){
   setTimeout(function(){
