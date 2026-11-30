@@ -23,8 +23,8 @@ jobs:
       - name: Fetch single-file build
         run: |
           mkdir -p site
-          curl -L --retry 3 --retry-delay 2 -o site/index.html "https://aka.doubaocdn.com/s/Eeu4H9JUTr"
-          curl -L --retry 3 --retry-delay 2 -o site/second.html "https://aka.doubaocdn.com/s/hUylet4wVc"
+          curl -L --retry 5 --retry-delay 4 --retry-all-errors -o site/index.html "https://aka.doubaocdn.com/s/Eeu4H9JUTr"
+          curl -L --retry 5 --retry-delay 4 --retry-all-errors -o site/second.html "https://aka.doubaocdn.com/s/hUylet4wVc"
           curl -L --retry 3 --retry-delay 2 -o site/cover.png "https://aka.doubaocdn.com/s/Anq3v5zmGk"
           cp README.md site/README.md || true
           wc -c site/index.html site/second.html site/cover.png
@@ -60,3 +60,4 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+# retry with longer cdn warmup
