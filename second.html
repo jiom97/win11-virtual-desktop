@@ -318,6 +318,13 @@
   function connect(url, name){
     url = normUrl(url);
     if(!url) return;
+    if(!/[?&]auto=1/.test(url)){
+      var plain = '';
+      try{ plain = decodeURIComponent(url); }catch(e){ plain = url; }
+      if(/\/$/.test(plain) || plain.indexOf('虚拟桌面') >= 0){
+        url += (url.indexOf('?') >= 0 ? '&' : '?') + 'auto=1';
+      }
+    }
     current = { url:url, name:name || prettyUrl(url) };
     screenEl.classList.add('live');
     frame.src = url;

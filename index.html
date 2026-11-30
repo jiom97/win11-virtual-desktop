@@ -9678,10 +9678,16 @@ body.hz-low .safe-tag{text-shadow:none}
 <!-- 孩子只是一个初中生，做这这个实在不容易，不要窃取我的劳动果实啊www 狼哭 -->
 <script>
 if(/[?&]auto/.test(location.search)){
-  setTimeout(function(){
-    var c=document.querySelector('[data-fs="virtual"]'); if(c) c.click();
-    var g = (location.search.match(/[?&]game=([^&]+)/) || [])[1];
-    setTimeout(function(){ try{ if(window.__dbg) __dbg.app(g || 'explorer'); }catch(e){} }, 900);
-  }, 500);
+  var __autoTries = 0;
+  (function __autoGo(){
+    var c = document.querySelector('[data-fs="virtual"]');
+    if(c && c.offsetParent !== null){
+      try{ c.click(); }catch(e){}
+      var g = (location.search.match(/[?&]game=([^&]+)/) || [])[1];
+      setTimeout(function(){ try{ if(window.__dbg) __dbg.app(g || 'explorer'); }catch(e){} }, 900);
+      return;
+    }
+    if(++__autoTries < 50) setTimeout(__autoGo, 150);
+  })();
 }
 </script>
