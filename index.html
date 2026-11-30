@@ -2171,7 +2171,7 @@ function explorerSetup(win){
     var drives = [
       {name:'系统 (C:)', child:'C:',  total:128, free:21.4},
       {name:'软件 (D:)', child:'D:',  total:512, free:300}
-    ];
+    ].concat((window.__VDISKS || []).map(function(d){ return { name:d.label + ' (' + d.letter + ':)', child:d.letter + ':', total:d.sizeGB, free:d.freeGB }; }));
     return '<div class="xp-group"><div class="xp-group-title">文件夹</div>' +
         '<div class="xp-grid">' +
         folders.map(function(f){
@@ -2495,6 +2495,7 @@ function explorerSetup(win){
   }
 
   function draw(){
+    win.__draw = draw;
     var isRb = cur === 'recycle';
     filesEl.dataset.rb = isRb ? '1' : '';
     cmdEl.innerHTML = isRb ? rbCmdHTML() : folderCmd();
@@ -7811,6 +7812,148 @@ function afterFsChange(){
   try{ if(typeof renderDeskIcons === 'function') renderDeskIcons(); }catch(e){}
 }
 
+/* ==================== 虚拟磁盘 ==================== */
+var VDISKS = [];
+function vdiskInit(){
+  try{ VDISKS = (SYS && SYS.vdisks) ? JSON.parse(JSON.stringify(SYS.vdisks)) : []; }catch(e){ VDISKS = []; }
+  VDISKS.forEach(function(d){ if(!FS[d.letter + ':']) FS[d.letter + ':'] = []; });
+  window.__VDISKS = VDISKS;
+}
+function vdiskBusy(L){
+  if('CD'.indexOf(L) >= 0) return true;
+  if(FS[L + ':']) return true;
+  return VDISKS.some(function(d){ return d.letter === L; });
+}
+function fmtGB(n){
+  n = Math.round(n * 100) / 100;
+  return (n % 1 === 0 ? String(n) : n.toFixed(1)) + ' GB';
+}
+function vdiskCreate(o){
+  var L = String(o.letter || '').replace(':', '').toUpperCase();
+  if(!/^[A-Z]$/.test(L)) return { ok:false, msg:'盘符无效，请使用单个字母，例如 E:' };
+  if(vdiskBusy(L)) return { ok:false, msg:'盘符 ' + L + ': 已被占用。' };
+  var size = Math.round((parseFloat(o.sizeGB) || 0) * 100) / 100;
+  if(!(size > 0) || size > 2048) return { ok:false, msg:'容量必须在 0.1 GB 到 2048 GB 之间。' };
+  var fs = String(o.fs || 'NTFS').toUpperCase();
+  if(['NTFS','FAT32','EXFAT','REFS'].indexOf(fs) < 0) return { ok:false, msg:'文件系统只支持 NTFS / FAT32 / exFAT / ReFS。' };
+  var unit = parseInt(o.unit || 4096, 10);
+  if([512,1024,2048,4096,8192,16384,32768,65536].indexOf(unit) < 0) return { ok:false, msg:'单元大小只支持 512 / 1024 / 2048 / 4096 / 8192 / 16384 / 32768 / 65536 字节。' };
+  var label = String(o.label || '新加卷').slice(0, 11);
+  var part = (String(o.part || 'primary').toLowerCase() === 'logical') ? 'logical' : 'primary';
+  var style = (String(o.style || 'GPT').toUpperCase() === 'MBR') ? 'MBR' : 'GPT';
+  var file = 'C:\\vdisk_' + L + '.vhd';
+  FS[L + ':'] = [];
+  var disk = { letter:L, label:label, fs:fs, unit:unit, part:part, style:style, sizeGB:size, freeGB:size, file:file };
+  VDISKS.push(disk);
+  window.__VDISKS = VDISKS;
+  SYS.vdisks = VDISKS;
+  try{
+    FS['C:'] = FS['C:'] || [];
+    var nm = 'vdisk_' + L + '.vhd';
+    if(!FS['C:'].some(function(x){ return x.name === nm; })) FS['C:'].push({ name:nm, type:'file', meta:fmtGB(size), content:'（虚拟磁盘映像文件，磁盘管理里的“虚拟硬盘”）' });
+    saveFS();
+  }catch(e){}
+  afterFsChange();
+  return { ok:true, disk:disk };
+}
+function vdiskRemove(L){
+  var i = -1;
+  for(var k = 0; k < VDISKS.length; k++){ if(VDISKS[k].letter === L){ i = k; break; } }
+  if(i < 0) return { ok:false, msg:'没有找到盘符为 ' + L + ': 的虚拟磁盘。' };
+  var d = VDISKS.splice(i, 1)[0];
+  try{
+    delete FS[L + ':'];
+    if(FS['C:']) FS['C:'] = FS['C:'].filter(function(x){ return x.name !== 'vdisk_' + L + '.vhd'; });
+    SYS.vdisks = VDISKS;
+    window.__VDISKS = VDISKS;
+    saveFS();
+  }catch(e){}
+  afterFsChange();
+  void d;
+  return { ok:true };
+}
+function vdiskInfoLines(d, title){
+  var lines = [];
+  if(title) lines.push(title);
+  lines.push('  磁盘文件: ' + d.file);
+  lines.push('  盘符:     ' + d.letter + ':');
+  lines.push('  容量:     ' + fmtGB(d.sizeGB));
+  lines.push('  文件系统: ' + d.fs);
+  lines.push('  单元大小: ' + d.unit + ' 字节');
+  lines.push('  分区类型: ' + (d.part === 'logical' ? '逻辑分区' : '主分区') + '（' + d.style + '）');
+  lines.push('  卷标:     ' + d.label);
+  return lines;
+}
+function parseSizeGB(s){
+  s = String(s || '').trim().toUpperCase();
+  var m = s.match(/^([\d.]+)\s*(GB|G|MB|M|TB|T)?$/);
+  if(!m) return 0;
+  var n = parseFloat(m[1]) || 0;
+  var u = m[2] || 'GB';
+  if(u === 'MB' || u === 'M') return n / 1024;
+  if(u === 'TB' || u === 'T') return n * 1024;
+  return n;
+}
+function parseSizeMB(s){
+  var m = String(s || '').trim().match(/^([\d.]+)\s*(GB|G|MB|M)?$/i);
+  if(!m) return 0;
+  var n = parseFloat(m[1]) || 0;
+  return (m[2] && /g/i.test(m[2])) ? Math.round(n * 1024) : Math.round(n);
+}
+function parseNewDisk(args){
+  var o = { fs:'NTFS', unit:4096, part:'primary', style:'GPT', label:'新加卷' };
+  var pos = [];
+  args.forEach(function(a){
+    if(a.charAt(0) === '/'){
+      var i = a.indexOf(':');
+      var k = (i > 0 ? a.slice(1, i) : a.slice(1)).toLowerCase();
+      var v = i > 0 ? a.slice(i + 1) : '';
+      if(k === 'letter') o.letter = v;
+      else if(k === 'size') o.sizeGB = parseSizeGB(v);
+      else if(k === 'fs') o.fs = v.toUpperCase();
+      else if(k === 'unit') o.unit = parseInt(v, 10);
+      else if(k === 'label') o.label = v;
+      else if(k === 'part') o.part = v.toLowerCase();
+      else if(k === 'style') o.style = v.toUpperCase();
+    } else pos.push(a);
+  });
+  if(!o.letter && pos[0]) o.letter = pos[0];
+  if(!o.sizeGB && pos[1]) o.sizeGB = parseSizeGB(pos[1]);
+  if(pos[2]) o.fs = pos[2].toUpperCase();
+  if(pos[3]) o.unit = parseInt(pos[3], 10) || 4096;
+  if(pos[4]) o.label = pos.slice(4).join(' ');
+  if(!o.letter) return { err:'用法: newdisk E 20GB NTFS 4096 数据盘\n      或: newdisk /letter:E /size:20GB /fs:NTFS /unit:4096 /label:数据盘 /part:primary /style:GPT' };
+  if(!o.sizeGB) return { err:'请指定容量，例如 20GB（范围 0.1–2048 GB）。' };
+  return o;
+}
+function refreshExplorers(){
+  try{
+    Object.keys(openWins).forEach(function(id){
+      if(id !== 'explorer') return;
+      var w = openWins[id];
+      if(w && typeof w.__draw === 'function'){
+        var p = w.querySelector('.xp-path');
+        if(!p || p.textContent === '此电脑') w.__draw();
+      }
+    });
+  }catch(e){}
+}
+
+/* ==================== 以第二块屏身份广播自己 ==================== */
+try{
+  var __bc = new BroadcastChannel('winsim.desktop.v1');
+  function __announce(){
+    try{ __bc.postMessage({ type:'winsim:hello', url:location.href, name:'KOTIN-PC · 虚拟桌面', ts:Date.now() }); }catch(e){}
+  }
+  __bc.onmessage = function(e){
+    var d = e.data || {};
+    if(d.type === 'winsim:who') __announce();
+  };
+  __announce();
+  setInterval(__announce, 4000);
+}catch(e){}
+
+
 function cmdHTML(){
   return '<div class="trm"><div class="trm-out" data-o></div>' +
     '<div class="trm-in"><span class="trm-prompt" data-p></span>' +
@@ -7820,6 +7963,7 @@ function cmdSetup(win){
   var outEl = $('.trm-out', win), inEl = $('.trm-input', win), pEl = $('.trm-prompt', win);
   var cwd = fsNorm('C:/Users/Administrator');
   var hist = [], hi = -1;
+  var dpMode = false, dp = null;
 
   function prompt(){
     var s = fsDisplay(cwd) + '>';
@@ -7917,8 +8061,17 @@ function cmdSetup(win){
   }
   function runCmd(line){
     var raw = line;
-    write(fsDisplay(cwd) + '>' + raw);
     line = String(line || '').trim();
+    if(dpMode){
+      hist.unshift(line); hi = -1;
+      write('DISKPART> ' + line);
+      if(!line) return;
+      var dpParts = line.match(/"[^"]*"|\S+/g) || [];
+      dpParts = dpParts.map(function(x){ return x.replace(/^"|"$/g, ''); });
+      diskpartRun(dpParts[0].toLowerCase(), dpParts.slice(1));
+      return;
+    }
+    write(fsDisplay(cwd) + '>' + raw);
     if(!line) return;
     hist.unshift(line); hi = -1;
     var parts = line.match(/"[^"]*"|\S+/g) || [];
@@ -7948,6 +8101,10 @@ function cmdSetup(win){
         '  systeminfo               系统信息',
         '  ipconfig / ping <主机>   网络信息',
         '  bcdedit                  查看/修改引导选项（安全模式）',
+        '  msconfig                 打开系统配置（也能改引导）',
+        '  newdisk <盘符> <容量>    新建虚拟磁盘，例：newdisk E 20GB NTFS 4096 数据盘',
+        '  diskpart                 磁盘分区工具（create vdisk / format / assign）',
+        '  rmdisk <盘符> /y         删除虚拟磁盘',
         '  sfc /scannow             系统文件检查',
         '  shutdown /r | /s         重启 / 关机',
         '  exit                     关闭终端'
@@ -7966,7 +8123,11 @@ function cmdSetup(win){
       var target = args.length ? fsNorm(args[0], cwd) : cwd;
       var arr = fsListOf(target);
       if(!arr){ write('系统找不到指定的路径。', 'er'); return; }
-      var lines = ['', ' 驱动器 ' + fsDisplay(target).slice(0, 2) + ' 中的卷没有标签。', ' 卷的序列号是 8A3C-1F2D', '', ' ' + fsDisplay(target) + ' 的目录', ''];
+      var dl = fsDisplay(target).slice(0, 2).toUpperCase();
+      var dv = null;
+      VDISKS.forEach(function(x){ if(x.letter + ':' === dl) dv = x; });
+      var lbl = dv ? dv.label : (dl === 'C:' ? 'Windows' : dl === 'D:' ? '软件' : '');
+      var lines = ['', ' 驱动器 ' + dl.charAt(0) + ' 中的卷' + (lbl ? '是 ' + lbl : '没有标签') + '。', ' 卷的序列号是 8A3C-1F2D', '', ' ' + fsDisplay(target) + ' 的目录', ''];
       var files = 0, dirs = 0, bytes = 0;
       arr.forEach(function(it){
         var isDir = it.type === 'folder' || it.type === 'drive';
@@ -8175,8 +8336,41 @@ function cmdSetup(win){
       return;
     }
     if(cmd === 'msconfig'){
-      write('系统配置：请在“引导”页勾选“安全启动”，或直接用 bcdedit 命令修改引导选项。');
-      write('演示版可直接执行：bcdedit /set {current} safeboot minimal', 'dim');
+      openApp('msconfig');
+      write('已打开“系统配置”。到“引导”页勾选“安全引导”，确定后重启即可进入安全模式。', 'ok');
+      return;
+    }
+    if(cmd === 'diskpart'){
+      dpMode = true;
+      dp = null;
+      pEl.textContent = 'DISKPART>';
+      write('');
+      write('Microsoft DiskPart 版本 10.0.22631.4169');
+      write('');
+      write('(C) Microsoft Corporation。');
+      write('在计算机上: KOTIN-PC');
+      write('');
+      write('输入 help 查看命令列表。');
+      return;
+    }
+    if(cmd === 'newdisk' || cmd === 'mkdisk'){
+      var nd = parseNewDisk(args);
+      if(nd.err){ write(nd.err, 'er'); return; }
+      var r = vdiskCreate(nd);
+      if(!r.ok){ write(r.msg, 'er'); return; }
+      write(vdiskInfoLines(r.disk, '已创建虚拟磁盘：').join('\n'));
+      write('提示：打开“此电脑”即可看到新磁盘。', 'dim');
+      refreshExplorers();
+      return;
+    }
+    if(cmd === 'rmdisk'){
+      var rl = (args[0] || '').replace(':', '').toUpperCase();
+      if(!/^[A-Z]$/.test(rl)){ write('用法: rmdisk E: /y    删除虚拟磁盘（必须加 /y 确认）', 'er'); return; }
+      if(args.indexOf('/y') < 0){ write('这会删除虚拟磁盘 ' + rl + ': 及其中的全部文件。确认请执行：rmdisk ' + rl + ': /y', 'er'); return; }
+      var rr = vdiskRemove(rl);
+      if(!rr.ok){ write(rr.msg, 'er'); return; }
+      write('虚拟磁盘 ' + rl + ': 已删除。', 'ok');
+      refreshExplorers();
       return;
     }
     if(cmd === 'sfc'){
@@ -8210,10 +8404,131 @@ function cmdSetup(win){
     write("'" + parts[0] + "' 不是内部或外部命令，也不是可运行的程序或批处理文件。", 'er');
   }
 
+  function dpKV(args){
+    var o = {};
+    args.forEach(function(a){
+      var i = a.indexOf('=');
+      if(i > 0) o[a.slice(0, i).toLowerCase()] = a.slice(i + 1);
+    });
+    return o;
+  }
+  function diskpartRun(cmd, args){
+    var kv = dpKV(args);
+    if(cmd === 'exit' || cmd === 'quit'){
+      dpMode = false; dp = null;
+      pEl.textContent = fsDisplay(cwd) + '>';
+      write('退出 DiskPart。');
+      return;
+    }
+    if(cmd === 'help' || cmd === '/?'){
+      write([
+        'Microsoft DiskPart 语法说明：',
+        '  list disk                         列出磁盘',
+        '  list volume                       列出卷',
+        '  create vdisk file=<路径> maximum=<MB> [type=fixed|expandable]',
+        '  select vdisk file=<路径>          选择虚拟磁盘',
+        '  create partition primary|logical [size=<MB>]',
+        '  format fs=ntfs|fat32|exfat unit=<字节> quick label=<卷标>',
+        '  assign letter=<盘符>              分配盘符并挂载到“此电脑”',
+        '  detail vdisk                      查看当前虚拟磁盘信息',
+        '  exit                              退出 DiskPart'
+      ].join('\n'));
+      return;
+    }
+    if(cmd === 'list'){
+      var what = (args[0] || '').toLowerCase();
+      if(what === 'disk'){
+        var rows = ['', '  磁盘 ###  状态           大小     可用     dyn  gpt', '  --------  -------------  -------  -------  ---  ---'];
+        rows.push('  磁盘 0    联机           476 GB   0 B          *');
+        VDISKS.forEach(function(d, i){
+          rows.push('  磁盘 ' + (i + 1) + '    联机           ' + fmtGB(d.sizeGB).padStart(7) + '  ' + fmtGB(d.freeGB).padStart(7) + '       *');
+        });
+        if(!VDISKS.length) rows.push('  （没有其它虚拟磁盘，可用 create vdisk 新建）');
+        write(rows.join('\n'));
+        return;
+      }
+      if(what === 'volume'){
+        var vr = ['', '  卷 ###   Ltr  卷标        文件系统     类型        大小     状态       信息', '  ------   ---  ----------  ----------  ----------  -------  ----------  --------'];
+        vr.push('  卷 0     C    系统        NTFS        磁盘分区     128 GB   正常        启动');
+        vr.push('  卷 1     D    软件        NTFS        磁盘分区     512 GB   正常');
+        VDISKS.forEach(function(d, i){
+          vr.push('  ' + ('卷 ' + (i + 2)).padEnd(9) + d.letter + '    ' + d.label.padEnd(12) + d.fs.padEnd(12) + '虚拟磁盘     ' + fmtGB(d.sizeGB).padStart(7) + '  正常');
+        });
+        write(vr.join('\n'));
+        return;
+      }
+      if(what === 'vdisk'){
+        if(!dp){ write('没有选择虚拟磁盘。请先执行 select vdisk file=...', 'er'); return; }
+        write(['', '  虚拟磁盘文件: ' + dp.file, '  类型:         ' + (dp.kind === 'expandable' ? '可扩展' : '固定'), '  最大大小:     ' + Math.round(dp.maxMB / 1024) + ' GB', '  分区:         ' + (dp.part || '未创建'), '  文件系统:     ' + (dp.fs || '未格式化'), '  卷标:         ' + (dp.label || '—')].join('\n'));
+        return;
+      }
+      write('请指定要列出的对象：disk、volume 或 vdisk。', 'er');
+      return;
+    }
+    if(cmd === 'create'){
+      var t = (args[0] || '').toLowerCase();
+      if(t === 'vdisk'){
+        if(!kv.file){ write('必须用 file= 指定虚拟磁盘文件路径，例如 file=C:\\vdisk1.vhd', 'er'); return; }
+        var mb = parseSizeMB(kv.maximum || '');
+        if(!mb || mb < 100 || mb > 2097152){ write('maximum 参数无效（单位 MB，范围 100–2097152）。', 'er'); return; }
+        dp = { file:kv.file, maxMB:mb, kind:(kv.type || 'fixed').toLowerCase(), part:null, fs:null, unit:null, label:null };
+        write('DiskPart 已成功创建虚拟磁盘文件。');
+        write('  ' + dp.file + '（' + Math.round(mb / 1024) + ' GB）');
+        return;
+      }
+      if(t === 'partition'){
+        if(!dp){ write('没有选择虚拟磁盘。请先 create vdisk 或 select vdisk。', 'er'); return; }
+        dp.part = (args[1] || 'primary').toLowerCase();
+        write('DiskPart 已成功创建' + (dp.part === 'logical' ? '逻辑' : '主') + '分区。');
+        return;
+      }
+      write('create 只支持 vdisk 或 partition。', 'er');
+      return;
+    }
+    if(cmd === 'select'){
+      if((args[0] || '').toLowerCase() !== 'vdisk'){ write('select 只支持 vdisk file=<路径>。', 'er'); return; }
+      if(!kv.file){ write('必须用 file= 指定虚拟磁盘文件。', 'er'); return; }
+      if(dp && dp.file.toLowerCase() === kv.file.toLowerCase()){ write('虚拟磁盘 ' + dp.file + ' 已选择。'); return; }
+      write('找不到指定的虚拟磁盘文件。请先 create vdisk。', 'er');
+      return;
+    }
+    if(cmd === 'format'){
+      if(!dp){ write('没有选择虚拟磁盘。', 'er'); return; }
+      var fs = (kv.fs || '').toUpperCase();
+      if(['NTFS','FAT32','EXFAT','REFS'].indexOf(fs) < 0){ write('fs 参数无效，可用：ntfs / fat32 / exfat / refs。', 'er'); return; }
+      dp.fs = fs;
+      dp.unit = parseInt(kv.unit || 4096, 10);
+      dp.label = kv.label || '新加卷';
+      write('  100% 已完成');
+      write('DiskPart 已成功格式化该卷。');
+      return;
+    }
+    if(cmd === 'assign'){
+      if(!dp){ write('没有选择虚拟磁盘。', 'er'); return; }
+      if(!dp.fs){ write('这个卷还没有格式化，先执行 format fs=ntfs quick。', 'er'); return; }
+      var L = String(kv.letter || args[0] || '').replace(':', '').toUpperCase();
+      var r = vdiskCreate({ letter:L, sizeGB:dp.maxMB / 1024, fs:dp.fs, unit:dp.unit, label:dp.label, part:dp.part || 'primary', style:'GPT' });
+      if(!r.ok){ write(r.msg, 'er'); return; }
+      write('DiskPart 已成功分配驱动器号 ' + r.disk.letter + ':。');
+      write(vdiskInfoLines(r.disk, '虚拟磁盘信息：').join('\n'));
+      dp = null;
+      refreshExplorers();
+      return;
+    }
+    if(cmd === 'detail'){
+      if(!dp){ write('没有选择虚拟磁盘。', 'er'); return; }
+      write(vdiskInfoLines({ file:dp.file, letter:argLetter(dp), sizeGB:dp.maxMB / 1024, fs:dp.fs || '未格式化', unit:dp.unit || 4096, part:dp.part || 'primary', style:'GPT', label:dp.label || '新加卷' }, '虚拟磁盘信息：').join('\n'));
+      return;
+    }
+    write('DiskPart 无法识别该命令。输入 help 查看命令列表。', 'er');
+  }
+  function argLetter(d){
+    void d;
+    return '未分配';
+  }
+
   write('Microsoft Windows [版本 10.0.22631.4169]');
   write('(c) Microsoft Corporation。保留所有权利。');
-  write('');
-  write('输入 help 查看全部命令；bcdedit 可修改引导选项（进入安全模式）。', 'dim');
   write('');
   prompt();
 
@@ -8738,14 +9053,140 @@ function applyHz(){
   document.body.classList.toggle('hz-mid', hz > 30 && hz < 90);
 }
 
+/* ==================== 系统配置 msconfig ==================== */
+ICONS.msconfig = function(s, c){
+  c = c || '#e8e8e8';
+  return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none">' +
+    '<path d="M4 6.6h16M4 12h16M4 17.4h16" stroke="' + c + '" stroke-width="1.5" stroke-linecap="round"/>' +
+    '<circle cx="8.6" cy="6.6" r="2" fill="#202020" stroke="' + c + '" stroke-width="1.4"/>' +
+    '<circle cx="15.4" cy="12" r="2" fill="#202020" stroke="' + c + '" stroke-width="1.4"/>' +
+    '<circle cx="9.6" cy="17.4" r="2" fill="#202020" stroke="' + c + '" stroke-width="1.4"/></svg>';
+};
+
+function msconfigHTML(){
+  return '<div class="msc">' +
+    '<div class="msc-tabs" data-msctabs>' +
+      [['general','常规'],['boot','引导'],['svc','服务'],['startup','启动'],['tools','工具']].map(function(x, i){
+        return '<div class="msc-tab' + (i === 0 ? ' on' : '') + '" data-msctab="' + x[0] + '">' + x[1] + '</div>';
+      }).join('') +
+    '</div>' +
+    '<div class="msc-body" data-mscbody></div>' +
+    '<div class="msc-foot"><span class="msc-hint" data-mschint></span>' +
+      '<button class="msc-btn" data-msc="cancel">取消</button>' +
+      '<button class="msc-btn" data-msc="apply">应用</button>' +
+      '<button class="msc-btn pri" data-msc="ok">确定</button>' +
+    '</div>' +
+  '</div>';
+}
+function msconfigSetup(win){
+  var body = $('[data-mscbody]', win);
+  var tab = 'general';
+  var services = ['Windows 更新', 'Windows 时间服务', '打印后台处理程序', 'Windows 音频', '任务计划程序', 'Windows 搜索', '安全中心', '远程过程调用 (RPC)'];
+
+  function generalHTML(){
+    return '<div class="msc-sec">启动选择</div>' +
+      '<div class="msc-panel">' +
+        '<label class="msc-chk"><input type="radio" name="msc-start" checked><span>正常启动</span></label>' +
+        '<div class="msc-dim">加载所有设备驱动程序和服务。</div>' +
+        '<label class="msc-chk"><input type="radio" name="msc-start"><span>诊断启动</span></label>' +
+        '<div class="msc-dim">只加载基本设备和服务，用来排查问题。</div>' +
+        '<label class="msc-chk"><input type="radio" name="msc-start"><span>选择性启动</span></label>' +
+        '<label class="msc-chk sub"><input type="checkbox" checked><span>加载系统服务</span></label>' +
+        '<label class="msc-chk sub"><input type="checkbox" checked><span>加载启动项</span></label>' +
+      '</div>' +
+      '<div class="msc-note">一般保持“正常启动”就好。要进安全模式，请到“引导”页勾选“安全引导”。</div>';
+  }
+  function bootHTML(){
+    var safe = !!SYS.safeBoot;
+    var mode = SYS.safeBoot || 'minimal';
+    return '<div class="msc-sec">引导选项</div>' +
+      '<div class="msc-list"><div class="msc-item on"><span class="mi">' + ico('computer', 20) + '</span>' +
+        '<div class="mt"><b>Windows 11</b><span>C:\\Windows · 当前操作系统 · 默认操作系统</span></div></div></div>' +
+      '<div class="msc-panel">' +
+        '<label class="msc-chk"><input type="checkbox" data-safe' + (safe ? ' checked' : '') + '><span>安全引导</span></label>' +
+        '<div class="msc-radios" data-sbradios>' +
+          '<label><input type="radio" name="msc-sb" value="minimal"' + (mode === 'minimal' ? ' checked' : '') + '>最小</label>' +
+          '<label><input type="radio" name="msc-sb" value="network"' + (mode === 'network' ? ' checked' : '') + '>网络</label>' +
+        '</div>' +
+        '<label class="msc-chk"><input type="checkbox" data-nogui><span>无 GUI 引导</span></label>' +
+        '<div class="msc-line"><span>超时：</span><input class="msc-inp" data-timeout value="' + (SYS.bootTimeout || 30) + '"><span>秒</span></div>' +
+        '<div class="msc-line"><button class="msc-btn sm" data-default>设为默认</button><span class="msc-dim">当前只有一个操作系统</span></div>' +
+      '</div>' +
+      '<div class="msc-note">勾选“安全引导”并选“最小”，点“确定”后重启就会进入安全模式；取消勾选再重启即可恢复正常。</div>';
+  }
+  function svcHTML(){
+    return '<div class="msc-sec">服务</div>' +
+      '<div class="msc-list">' + services.map(function(s, i){
+        return '<label class="msc-svc"><input type="checkbox"' + (i % 4 ? ' checked' : '') + '><span>' + s + '</span><em>' + (i % 3 ? '正在运行' : '已停止') + '</em></label>';
+      }).join('') + '</div>' +
+      '<div class="msc-note">演示环境：这里的勾选只影响界面，不会真的启停服务。</div>';
+  }
+  function startupHTML(){
+    return '<div class="msc-sec">启动应用</div>' +
+      '<div class="msc-note">Windows 11 把启动项移到了任务管理器里。</div>' +
+      '<div class="msc-line"><button class="msc-btn" data-open-tm>打开任务管理器</button></div>';
+  }
+  function toolsHTML(){
+    return '<div class="msc-sec">工具</div>' +
+      '<div class="msc-list">' +
+        '<div class="msc-tool" data-open-app="cmd"><b>命令提示符</b><span>输入命令、改引导（bcdedit）</span></div>' +
+        '<div class="msc-tool" data-open-app="taskmgr"><b>任务管理器</b><span>查看进程、性能、启动项</span></div>' +
+        '<div class="msc-tool" data-open-app="settings"><b>设置</b><span>系统、显示、更新</span></div>' +
+      '</div>';
+  }
+  function paint(){
+    if(tab === 'general') body.innerHTML = generalHTML();
+    else if(tab === 'boot') body.innerHTML = bootHTML();
+    else if(tab === 'svc') body.innerHTML = svcHTML();
+    else if(tab === 'startup') body.innerHTML = startupHTML();
+    else body.innerHTML = toolsHTML();
+    var safe = $('[data-safe]', body);
+    if(safe){
+      var rs = $('[data-sbradios]', body);
+      var sync = function(){ rs.style.opacity = safe.checked ? '' : '.45'; rs.style.pointerEvents = safe.checked ? '' : 'none'; };
+      safe.addEventListener('change', sync); sync();
+    }
+    var df = $('[data-default]', body);
+    if(df) df.addEventListener('click', function(){ toast('当前已经是默认操作系统'); });
+    var tm = $('[data-open-tm]', body);
+    if(tm) tm.addEventListener('click', function(){ openApp('taskmgr'); });
+    body.querySelectorAll('[data-open-app]').forEach(function(n){
+      n.addEventListener('click', function(){ openApp(n.dataset.openApp); });
+    });
+  }
+  function apply(){
+    var safe = $('[data-safe]', body);
+    if(!safe){ $('[data-mschint]', win).textContent = '这些页面没有可保存的设置'; return; }
+    var m = body.querySelector('input[name="msc-sb"]:checked');
+    var to = parseInt($('[data-timeout]', body).value, 10);
+    SYS.safeBoot = safe.checked ? (m ? m.value : 'minimal') : '';
+    SYS.bootTimeout = isNaN(to) ? 30 : Math.max(0, Math.min(999, to));
+    try{ saveFS(); }catch(e){}
+    $('[data-mschint]', win).textContent = '已保存，重启后生效';
+    toast(safe.checked ? '已设置：下次启动进入安全模式' : '已设置：下次启动进入正常系统');
+  }
+  $('[data-msctabs]', win).addEventListener('click', function(e){
+    var t = e.target.closest('[data-msctab]');
+    if(!t) return;
+    tab = t.dataset.msctab;
+    win.querySelectorAll('[data-msctab]').forEach(function(n){ n.classList.toggle('on', n === t); });
+    paint();
+  });
+  $('[data-msc="ok"]', win).addEventListener('click', function(){ apply(); closeAppWin('msconfig'); });
+  $('[data-msc="apply"]', win).addEventListener('click', apply);
+  $('[data-msc="cancel"]', win).addEventListener('click', function(){ closeAppWin('msconfig'); });
+  paint();
+}
+
 /* ==================== 注册应用 ==================== */
 APPS.cmd = { title:'命令提示符', icon:'cmd', w:860, h:520, render:cmdHTML, setup:cmdSetup };
 APPS.taskmgr = { title:'任务管理器', icon:'taskmgr', w:900, h:620, render:taskmgrHTML, setup:taskmgrSetup };
 APPS.code = { title:'代码', icon:'code', w:920, h:640, render:codeHTML, setup:codeSetup };
+APPS.msconfig = { title:'系统配置', icon:'msconfig', w:760, h:610, render:msconfigHTML, setup:msconfigSetup };
 
 /* 开始菜单：已固定里加上新应用 */
 try{
-  [['cmd','命令提示符','cmd'],['taskmgr','任务管理器','taskmgr'],['code','代码','code']].forEach(function(x){
+  [['cmd','命令提示符','cmd'],['taskmgr','任务管理器','taskmgr'],['code','代码','code'],['msconfig','系统配置','msconfig']].forEach(function(x){
     if(!PIN.some(function(p){ return p.app === x[0]; })) PIN.push({ app:x[0], label:x[1], icon:x[2] });
   });
   var pg = $('#pinGrid');
@@ -8756,14 +9197,21 @@ try{
   }
 }catch(e){}
 
-/* 任务栏：终端 / 任务管理器 + 小组件按钮 */
+/* 任务栏：不再默认固定终端 / 任务管理器（仍可从开始菜单打开） */
 try{
-  ['cmd','taskmgr'].forEach(function(id){
-    if(TB_PINS.indexOf(id) < 0) TB_PINS.push(id);
-  });
-  saveTbPins();
+  if(!localStorage.getItem('winsim.tb.pinMig2')){
+    ['cmd','taskmgr'].forEach(function(id){
+      var i = TB_PINS.indexOf(id);
+      if(i >= 0) TB_PINS.splice(i, 1);
+    });
+    saveTbPins();
+    localStorage.setItem('winsim.tb.pinMig2', '1');
+  }
   paintTbPins();
 }catch(e){}
+
+/* 虚拟磁盘初始化 */
+try{ vdiskInit(); }catch(e){}
 try{
   var tbar = document.querySelector('.taskbar');
   if(tbar && !document.getElementById('btnWidgets')){
@@ -9184,6 +9632,44 @@ body.hz-low .win{animation-duration:.02s !important}
 body.hz-low .tb-btn,body.hz-low .tray-btn{transition:none !important}
 body.hz-mid .win{transition-duration:.13s}
 body.hz-low .safe-tag{text-shadow:none}
+
+/* ==================== 系统配置 msconfig ==================== */
+.msc{display:flex;flex-direction:column;height:100%;background:#202020;color:#eee;font-size:12.5px}
+.msc-tabs{display:flex;gap:2px;padding:10px 12px 0;border-bottom:1px solid #2d2d2d;flex:0 0 auto}
+.msc-tab{padding:6px 15px;border-radius:7px 7px 0 0;color:#bdbdbd;cursor:pointer;user-select:none}
+.msc-tab:hover{background:#2a2a2a}
+.msc-tab.on{background:#2e2e2e;color:#fff}
+.msc-body{flex:1;overflow:auto;padding:14px 16px}
+.msc-sec{font-weight:600;margin:4px 0 8px;color:#fff}
+.msc-list{background:#272727;border:1px solid #343434;border-radius:8px;overflow:hidden;margin-bottom:12px}
+.msc-item{display:flex;gap:10px;align-items:center;padding:10px 12px}
+.msc-item.on{background:rgba(76,194,255,.14);border-left:3px solid #4cc2ff}
+.msc-item .mt b{display:block;font-size:12.5px}
+.msc-item .mt span{font-size:11px;color:#a8a8a8}
+.msc-panel{background:#272727;border:1px solid #343434;border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.msc-chk{display:flex;gap:8px;align-items:center;margin:7px 0;cursor:pointer}
+.msc-chk.sub{padding-left:24px}
+.msc-panel input[type=checkbox],.msc-panel input[type=radio]{accent-color:#4cc2ff}
+.msc-radios{display:flex;gap:20px;padding-left:26px;margin:4px 0 8px}
+.msc-line{display:flex;gap:8px;align-items:center;margin:10px 0}
+.msc-inp{width:66px;background:#1a1a1a;border:1px solid #3a3a3a;border-radius:5px;color:#eee;padding:4px 8px;font-size:12px}
+.msc-note{font-size:11.5px;color:#9a9a9a;line-height:1.75;margin-top:6px}
+.msc-dim{font-size:11px;color:#8c8c8c;margin-left:6px}
+.msc-foot{display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:10px 14px;border-top:1px solid #2d2d2d;flex:0 0 auto}
+.msc-hint{flex:1;color:#8ad48a;font-size:11.5px}
+.msc-btn{background:#333;border:1px solid #414141;color:#eee;border-radius:6px;padding:5px 17px;font-size:12px;cursor:pointer}
+.msc-btn:hover{background:#3c3c3c}
+.msc-btn.pri{background:#2f6fb3;border-color:#2f6fb3}
+.msc-btn.pri:hover{background:#3a7fc4}
+.msc-btn.sm{padding:3px 11px}
+.msc-svc{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid #303030;cursor:pointer}
+.msc-svc:last-child{border-bottom:0}
+.msc-svc em{margin-left:auto;font-style:normal;font-size:11px;color:#8c8c8c}
+.msc-tool{padding:10px 12px;border-bottom:1px solid #303030;cursor:pointer}
+.msc-tool:last-child{border-bottom:0}
+.msc-tool:hover{background:#2e2e2e}
+.msc-tool b{display:block;font-size:12.5px}
+.msc-tool span{font-size:11px;color:#9a9a9a}
 
 </style>
 </body>
