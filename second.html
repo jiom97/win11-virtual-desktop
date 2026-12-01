@@ -1,403 +1,348 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>第二块显示屏 · 虚拟桌面</title>
+<title>链接显示屏 · 第二块显示屏</title>
 <style>
-  :root{
-    --bg:#0b0d12; --panel:rgba(255,255,255,.045); --panel2:rgba(255,255,255,.075);
-    --line:rgba(255,255,255,.09); --txt:#eef2f7; --dim:#98a2b3; --acc:#4cc2ff; --ok:#58d68d;
-  }
-  *{box-sizing:border-box}
-  html,body{height:100%}
-  body{
-    margin:0;color:var(--txt);font:13px/1.6 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
-    background:
-      radial-gradient(1200px 620px at 16% -10%,rgba(76,194,255,.16),transparent 62%),
-      radial-gradient(900px 620px at 100% 8%,rgba(150,110,255,.14),transparent 60%),
-      linear-gradient(160deg,#0b0d12,#10141c 55%,#0a0c11);
-    overflow:hidden;
-  }
-  .top{height:62px;display:flex;align-items:center;gap:14px;padding:0 18px;border-bottom:1px solid var(--line);
-    background:rgba(12,15,21,.72);backdrop-filter:blur(18px)}
-  .logo{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(140deg,#2f8fd8,#7a5cff);
-    box-shadow:0 6px 18px rgba(58,132,255,.35);font-size:16px}
-  .brand b{display:block;font-size:14px;letter-spacing:.3px}
-  .brand span{font-size:11.5px;color:var(--dim)}
-  .status{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);
-    padding:6px 12px;border:1px solid var(--line);border-radius:20px;background:var(--panel)}
-  .status i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
-  .status.warn i{background:#f5b041;box-shadow:0 0 10px #f5b041}
-  main{display:grid;grid-template-columns:352px 1fr;height:calc(100% - 62px)}
-  .side{border-right:1px solid var(--line);padding:14px;overflow:auto}
-  .side section{margin-bottom:16px}
-  .side h3{margin:0 0 8px;font-size:12px;color:#cbd5e1;font-weight:600;display:flex;align-items:center;gap:8px}
-  .side h3 em{font-style:normal;font-size:10.5px;color:#8ea3bf;background:var(--panel2);border-radius:10px;padding:1px 7px}
-  .list{display:flex;flex-direction:column;gap:7px}
-  .dev{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;
-    background:var(--panel);cursor:pointer;transition:.15s}
-  .dev:hover{background:var(--panel2);border-color:rgba(76,194,255,.35);transform:translateY(-1px)}
-  .dev.on{border-color:var(--acc);background:rgba(76,194,255,.12)}
-  .dev .di{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:rgba(76,194,255,.14);font-size:14px;flex:0 0 auto}
-  .dev .dt{min-width:0;flex:1}
-  .dev .dt b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .dev .dt span{display:block;font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .dev .badge{font-size:10px;color:var(--ok);border:1px solid rgba(88,214,141,.35);border-radius:10px;padding:0 7px}
-  .empty{font-size:11.5px;color:#7d8899;border:1px dashed var(--line);border-radius:9px;padding:10px;text-align:center}
-  .row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
-  .row input{flex:1;min-width:0;background:rgba(0,0,0,.28);border:1px solid var(--line);color:var(--txt);
-    border-radius:7px;padding:6px 9px;font-size:12px;outline:none}
-  .row input:focus{border-color:rgba(76,194,255,.55)}
-  .row .dot{color:#5d6b7e}
-  button{font:inherit;color:var(--txt);background:#252b36;border:1px solid rgba(255,255,255,.1);border-radius:7px;
-    padding:6px 13px;cursor:pointer;transition:.15s;font-size:12px}
-  button:hover{background:#2f3744}
-  button.pri{background:linear-gradient(140deg,#2f8fd8,#4cc2ff);border:0;color:#06121c;font-weight:600}
-  button.pri:hover{filter:brightness(1.07)}
-  button:disabled{opacity:.5;cursor:default}
-  .prog{height:4px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;margin:6px 0 8px}
-  .prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2f8fd8,#4cc2ff);transition:width .2s}
-  .stage{padding:16px 18px;display:flex;flex-direction:column;min-width:0}
-  .screen{position:relative;flex:1;min-height:0;border-radius:14px;border:1px solid rgba(255,255,255,.1);
-    background:#05070b;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.03)}
-  .screen .ph{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;color:#7d8899}
-  .screen .ph b{font-size:14px;color:#c7d2df;font-weight:600}
-  .screen .ph small{font-size:11.5px}
-  .screen iframe{position:absolute;left:0;top:0;width:100%;height:100%;border:0;background:#000;display:none}
-  .screen.live iframe{display:block}
-  .screen.live .ph{display:none}
-  .screen.extend iframe{width:200%;left:-100%}
-  .controls{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
-  .seg{display:flex;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:8px;padding:2px}
-  .seg button{background:transparent;border:0;border-radius:6px;padding:4px 12px;color:#b9c4d2}
-  .seg button.on{background:rgba(76,194,255,.18);color:#dff4ff}
-  .controls .sp{margin-left:auto}
-  .hint{margin-top:9px;font-size:11px;color:#7d8899;line-height:1.7}
-  .kbd{font-family:Consolas,monospace;background:rgba(255,255,255,.07);border-radius:4px;padding:0 5px;color:#aebacb}
-  @media (max-width:900px){
-    main{grid-template-columns:1fr;height:auto;overflow:auto}
-    body{overflow:auto}
-    .side{border-right:0;border-bottom:1px solid var(--line);max-height:46vh}
-    .stage{height:64vh}
-  }
+:root{color-scheme:dark}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%}
+body{
+  font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  color:#f2f2f2;background:#0a1026;overflow-x:hidden;
+  background-image:
+    radial-gradient(58% 60% at 18% 18%,rgba(58,107,255,.42),transparent 62%),
+    radial-gradient(52% 54% at 82% 12%,rgba(140,64,228,.34),transparent 62%),
+    radial-gradient(70% 68% at 62% 92%,rgba(19,183,255,.20),transparent 66%),
+    linear-gradient(135deg,#070d1c 0%,#101d40 48%,#080c1c 100%);
+  background-attachment:fixed;
+}
+.wrap{max-width:1020px;margin:0 auto;padding:34px 24px 52px}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+.logo{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(140deg,#2f6fff,#7b4dff);box-shadow:0 12px 30px rgba(47,111,255,.35);flex:0 0 auto}
+.top h1{font-size:22px;font-weight:600;letter-spacing:.2px}
+.top p{font-size:12.5px;color:#a9b6cf;margin-top:3px}
+.pill{display:inline-flex;align-items:center;gap:7px;margin-left:auto;padding:7px 13px;border-radius:999px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);font-size:12px;color:#dfe7f5;white-space:nowrap}
+.pill i{width:7px;height:7px;border-radius:50%;background:#4ce08a;box-shadow:0 0 9px #4ce08a}
+.pill.scan i{background:#ffc857;box-shadow:0 0 9px #ffc857;animation:bp 1.1s infinite}
+@keyframes bp{50%{opacity:.35}}
+.hero{margin:22px 0 18px;padding:20px 22px;border-radius:16px;border:1px solid rgba(255,255,255,.11);
+  background:linear-gradient(180deg,rgba(28,34,58,.72),rgba(17,21,38,.72));backdrop-filter:blur(14px);
+  display:flex;gap:16px;align-items:center}
+.hero .mon{flex:0 0 auto;width:120px;height:74px;border:2px solid rgba(255,255,255,.35);border-radius:8px;
+  position:relative;background:linear-gradient(140deg,rgba(47,111,255,.28),rgba(123,77,255,.16))}
+.hero .mon:after{content:"";position:absolute;left:50%;bottom:-12px;transform:translateX(-50%);
+  width:40px;height:10px;border:2px solid rgba(255,255,255,.3);border-top:0;border-radius:0 0 6px 6px}
+.hero .mon:before{content:"";position:absolute;left:50%;bottom:-20px;transform:translateX(-50%);
+  width:2px;height:8px;background:rgba(255,255,255,.3)}
+.hero .mon i{position:absolute;left:8px;bottom:8px;right:8px;height:3px;border-radius:2px;background:rgba(255,255,255,.35)}
+.hero h2{font-size:15.5px;font-weight:600;margin-bottom:6px}
+.hero p{font-size:12.5px;line-height:1.7;color:#aebad2}
+.sec-title{display:flex;align-items:center;gap:10px;margin:26px 0 10px;font-size:13px;color:#c8d3e6}
+.sec-title em{font-style:normal;color:#7f8aa3;font-size:11.5px}
+.btn-ghost{margin-left:auto;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);
+  color:#dbe5f5;border-radius:7px;padding:6px 12px;font:12px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+.btn-ghost:hover{background:rgba(255,255,255,.13)}
+.list{border:1px solid rgba(255,255,255,.11);border-radius:14px;overflow:hidden;
+  background:rgba(20,24,42,.66);backdrop-filter:blur(12px)}
+.dev{display:flex;align-items:center;gap:14px;padding:16px 18px;border-bottom:1px solid rgba(255,255,255,.07)}
+.dev:last-child{border-bottom:0}
+.dev:hover{background:rgba(96,160,255,.08)}
+.dev-ico{width:46px;height:46px;border-radius:11px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(140deg,#233b6e,#1a2544);border:1px solid rgba(120,170,255,.35);color:#9fc4ff}
+.dev-b{flex:1;min-width:0}
+.dev-b b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dev-b > span{display:block;font-size:11.5px;color:#98a5bd;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{display:inline-flex;width:auto;align-items:center;gap:5px;font-size:11px;color:#8fe3b0;background:rgba(76,224,138,.10);
+  border:1px solid rgba(76,224,138,.28);padding:3px 8px;border-radius:999px;margin-left:8px;vertical-align:1px}
+.badge i{width:5px;height:5px;border-radius:50%;background:#4ce08a}
+.btn-connect{flex:0 0 auto;border:1px solid #2f6fff;background:#1a5fd0;color:#fff;border-radius:8px;
+  padding:9px 16px;font:12.5px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer;transition:.15s}
+.btn-connect:hover{background:#2b74e6;box-shadow:0 6px 18px rgba(47,111,255,.35)}
+.btn-connect:disabled{opacity:.45;cursor:default;box-shadow:none}
+.empty{padding:54px 24px;text-align:center;color:#94a3bd}
+.radar{width:86px;height:86px;margin:0 auto 16px;border-radius:50%;position:relative;
+  border:1px solid rgba(96,160,255,.36);display:flex;align-items:center;justify-content:center}
+.radar:before,.radar:after{content:"";position:absolute;border-radius:50%;border:1px solid rgba(96,160,255,.24);
+  animation:rd 2.4s infinite ease-out}
+.radar:before{inset:10px;animation-delay:.35s}
+.radar:after{inset:24px;animation-delay:.7s}
+@keyframes rd{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.35);opacity:0}}
+.radar b{font-size:24px;opacity:.85}
+.empty h3{font-size:13.5px;color:#c9d5e8;font-weight:600;margin-bottom:7px}
+.empty p{font-size:12px;line-height:1.8}
+.tips{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
+.tip{padding:13px 14px;border-radius:11px;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.035)}
+.tip b{display:block;font-size:12px;margin-bottom:5px;color:#dfe7f5}
+.tip span{font-size:11.5px;line-height:1.65;color:#94a2ba}
+.foot{margin-top:26px;font-size:11.5px;color:#7f8ca6;line-height:1.8}
+.mask{position:fixed;inset:0;z-index:50;background:rgba(4,7,16,.66);backdrop-filter:blur(6px);
+  display:none;align-items:center;justify-content:center;padding:24px}
+.mask.on{display:flex;animation:fade .18s ease}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.dlg{width:min(420px,92vw);border-radius:16px;border:1px solid rgba(255,255,255,.14);
+  background:linear-gradient(180deg,#242b45,#191e32);box-shadow:0 30px 80px rgba(0,0,0,.6);overflow:hidden}
+.dlg-h{padding:22px 22px 0;display:flex;gap:14px}
+.dlg-ic{width:46px;height:46px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+  background:rgba(47,111,255,.18);border:1px solid rgba(96,160,255,.35);color:#9fc4ff;font-size:20px}
+.dlg-ic.ok{background:rgba(76,224,138,.14);border-color:rgba(76,224,138,.4);color:#6ee6a2}
+.dlg-ic.bad{background:rgba(255,92,92,.14);border-color:rgba(255,92,92,.4);color:#ff9a9a}
+.dlg h3{font-size:15px;margin-bottom:6px}
+.dlg p{font-size:12.5px;line-height:1.8;color:#a9b6cf}
+.dlg .name{color:#fff;font-weight:600}
+.dlg-b{padding:18px 22px 22px;display:flex;justify-content:flex-end;gap:9px}
+.dlg-b button{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#e6edf9;
+  border-radius:8px;padding:9px 16px;font:12.5px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+.dlg-b button:hover{background:rgba(255,255,255,.13)}
+.dlg-b button.primary{background:#1a5fd0;border-color:#2f6fff}
+.dlg-b button.primary:hover{background:#2b74e6}
+.spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.25);border-top-color:#8fc0ff;border-radius:50%;
+  animation:sp .8s linear infinite;display:inline-block;vertical-align:-3px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (max-width:720px){
+  .hero{flex-direction:column;align-items:flex-start}
+  .hero .mon{display:none}
+  .tips{grid-template-columns:1fr}
+  .top{flex-wrap:wrap}
+  .pill{margin-left:0;margin-top:8px}
+  .dev{flex-wrap:wrap}
+  .btn-connect{width:100%}
+}
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="logo">▣</div>
-  <div class="brand"><b>第二块显示屏</b><span>把虚拟桌面变成你的副屏 · 复制 / 扩展</span></div>
-  <div class="status" id="status"><i></i><span id="statusTxt">正在自动发现…</span></div>
-</header>
-
-<main>
-  <aside class="side">
-    <section>
-      <h3>自动发现 <em id="autoCount">0</em></h3>
-      <div class="list" id="autoList"><div class="empty">同一浏览器里打开虚拟桌面，会自动出现在这里</div></div>
-    </section>
-
-    <section>
-      <h3>局域网扫描</h3>
-      <div class="row">
-        <input id="subnet" value="192.168.1" spellcheck="false" title="网段前三段">
-        <span class="dot">.</span>
-        <input id="range" value="1-254" style="max-width:86px" spellcheck="false" title="主机范围">
-      </div>
-      <div class="row">
-        <input id="ports" value="80,8080,8000,5000,3000" spellcheck="false" title="端口，逗号分隔">
-        <button id="btnScan">扫描</button>
-      </div>
-      <div class="prog"><i id="scanBar"></i></div>
-      <div class="list" id="lanList"><div class="empty">点“扫描”来找同一路由器下的设备</div></div>
-    </section>
-
-    <section>
-      <h3>手动连接</h3>
-      <div class="row">
-        <input id="manual" placeholder="192.168.1.5:8000 或 https://…" spellcheck="false">
-        <button id="btnAdd">连接</button>
-      </div>
-      <div class="list" id="savedList"></div>
-    </section>
-  </aside>
-
-  <section class="stage">
-    <div class="screen" id="screen">
-      <div class="ph">
-        <b>还没有连接</b>
-        <small>从左边选一个设备，或者手动输入地址</small>
-        <small>连上后可以切“复制 / 扩展”，也可以全屏当副屏用</small>
-      </div>
-      <iframe id="frame" allow="fullscreen; clipboard-read; clipboard-write" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
+<div class="wrap">
+  <div class="top">
+    <div class="logo">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2.5" y="4" width="19" height="12.5" rx="1.6"></rect>
+        <path d="M8.5 20.5h7M12 16.5v4"></path>
+      </svg>
     </div>
-    <div class="controls">
-      <div class="seg" id="modeSeg">
-        <button data-mode="mirror" class="on">复制</button>
-        <button data-mode="extend">扩展</button>
-      </div>
-      <button id="btnReload">刷新</button>
-      <button id="btnOpen">新标签打开</button>
-      <button id="btnFull">全屏</button>
-      <button id="btnClose" class="sp">断开</button>
+    <div>
+      <h1>链接显示屏</h1>
+      <p>把两块屏幕拼成一个桌面，而不是遥控另一块屏</p>
     </div>
-    <div class="hint" id="hint">提示：浏览器不允许网页直接读取局域网设备清单，这里的“扫描”是对网段内的常见端口做连通性探测，能发现开着网页服务的设备；同一个浏览器里打开的虚拟桌面会被自动发现。</div>
-  </section>
-</main>
+    <div class="pill scan" id="pill"><i></i><span id="pillTxt">正在搜索设备…</span></div>
+  </div>
+
+  <div class="hero">
+    <div class="mon"><i></i></div>
+    <div>
+      <h2>扩展桌面 · 两块屏真正拼在一起</h2>
+      <p>对方同意后，这块屏会成为主屏的右半边：桌面、任务栏都在，窗口可以从主屏拖过来，也能在任务栏右键“移到第二块显示屏”。对方随时可以拒绝，或把你拉进黑名单。</p>
+    </div>
+  </div>
+
+  <div class="sec-title">可连接的设备 <em id="count">0 台在线</em>
+    <button class="btn-ghost" id="btnRefresh">重新搜索</button>
+  </div>
+  <div class="list" id="list">
+    <div class="empty" id="empty">
+      <div class="radar"><b>◈</b></div>
+      <h3>正在自动搜索…</h3>
+      <p>在同一台电脑、同一个浏览器里再打开一个「虚拟桌面」标签页，<br>它就会作为可连接设备出现在这里。</p>
+    </div>
+  </div>
+
+  <div class="tips">
+    <div class="tip"><b>① 先发请求</b><span>点“请求连接”后，主屏会弹出确认框，不会直接连上。</span></div>
+    <div class="tip"><b>② 对方说了算</b><span>主屏可以拒绝，也可以拉黑这台设备；被拉黑后不能再申请。</span></div>
+    <div class="tip"><b>③ 拼成一块桌面</b><span>连接成功后窗口能拖到第二块屏，任务栏右键也能发送窗口。</span></div>
+  </div>
+
+  <div class="foot" id="foot">提示：同一浏览器里打开的虚拟桌面会被自动发现，并作为可连接设备出现在这里。浏览器不允许网页直接扫描局域网里的其它电脑，跨设备拼接需要服务端中转。</div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="dlg" id="dlg"></div>
+</div>
 
 <script>
 (function(){
   'use strict';
-  var $ = function(s){ return document.querySelector(s); };
-  var frame = $('#frame'), screenEl = $('#screen'), hint = $('#hint');
-  var autoList = $('#autoList'), lanList = $('#lanList'), savedList = $('#savedList');
-  var autoCount = $('#autoCount'), statusTxt = $('#statusTxt'), statusEl = $('#status');
-  var current = null, mode = 'mirror';
-  var autoDevices = new Map();
-  var lanDevices = [];
-  var saved = [];
-  var SAVED_KEY = 'winsim.second.saved.v1';
+  var $ = function(id){ return document.getElementById(id); };
+  var listEl = $('list'), emptyEl = $('empty'), pill = $('pill'), pillTxt = $('pillTxt'), countEl = $('count');
+  var mask = $('mask'), dlg = $('dlg');
 
-  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
-  function prettyUrl(u){
-    try{
-      var a = new URL(u, location.href);
-      if(a.protocol === 'file:') return decodeURIComponent(a.pathname.split('/').pop() || '本地文件');
-      return a.host + (a.pathname && a.pathname !== '/' ? a.pathname : '');
-    }catch(e){ return u; }
-  }
-  function normUrl(v){
-    v = String(v || '').trim();
-    if(!v) return '';
-    if(/^https?:\/\//i.test(v) || /^file:\/\//i.test(v)) return v;
-    if(/^(\.{1,2}\/|\/)/.test(v) || /\.html?$/i.test(v)) return new URL(v, location.href).href;
-    if(/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(v)) return 'http://' + v + (v.indexOf(':') > 0 ? '/' : '/');
-    if(/^[\w.-]+:\d+$/.test(v)) return 'http://' + v + '/';
-    return 'http://' + v;
-  }
-
-  /* ---------- 自动发现：和虚拟桌面用 BroadcastChannel 打招呼 ---------- */
-  var ch = null;
+  var MY_ID = '';
   try{
-    ch = new BroadcastChannel('winsim.desktop.v1');
-    ch.onmessage = function(e){
-      var d = e.data || {};
-      if(d.type === 'winsim:hello' && d.url){
-        autoDevices.set(d.url, { url:d.url, name:d.name || '虚拟桌面', seen:Date.now() });
-        renderAuto();
+    MY_ID = localStorage.getItem('winsim.device.id') || '';
+    if(!MY_ID){
+      MY_ID = 'd' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      localStorage.setItem('winsim.device.id', MY_ID);
+    }
+  }catch(e){ MY_ID = 'd' + Math.random().toString(36).slice(2, 10); }
+
+  var MY_TAB = MY_ID + 't' + Math.random().toString(36).slice(2, 7);
+  var MY_NAME = '第二块显示屏 · ' + (window.screen ? (screen.width + '×' + screen.height) : '本机');
+  var hosts = {};
+  var bc = null;
+  var pending = null;
+  var timer = null;
+
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
+      return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c];
+    });
+  }
+  function say(m){ if(bc){ try{ bc.postMessage(m); }catch(e){} } }
+
+  function setPill(txt, scanning){
+    pillTxt.textContent = txt;
+    pill.classList.toggle('scan', !!scanning);
+  }
+
+  function render(){
+    var arr = Object.keys(hosts).map(function(k){ return hosts[k]; });
+    arr.sort(function(a, b){ return a.name.localeCompare(b.name); });
+    countEl.textContent = arr.length + ' 台在线';
+    if(!arr.length){
+      listEl.innerHTML = '';
+      listEl.appendChild(emptyEl);
+      return;
+    }
+    var html = arr.map(function(h){
+      return '<div class="dev" data-id="' + esc(h.id) + '">' +
+        '<div class="dev-ico"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2.5" y="4" width="19" height="12.5" rx="1.6"></rect><path d="M8.5 20.5h7M12 16.5v4"></path></svg></div>' +
+        '<div class="dev-b"><b>' + esc(h.name) + '<span class="badge"><i></i>可连接</span></b>' +
+          '<span>' + esc(h.sub || '同一浏览器 · 虚拟桌面') + '</span></div>' +
+        '<button class="btn-connect" data-connect="' + esc(h.id) + '">请求连接</button>' +
+      '</div>';
+    }).join('');
+    listEl.innerHTML = html;
+  }
+
+  function addHost(d){
+    if(!d || !d.deviceId || d.tabId === MY_TAB || d.screen2) return;
+    var key = d.tabId || d.deviceId;
+    var isNew = !hosts[key];
+    hosts[key] = {
+      id: key,
+      name: d.name || '未命名设备',
+      url: d.url || '',
+      sub: '同一浏览器 · 设备 ' + String(key).slice(-4).toUpperCase(),
+      ts: Date.now()
+    };
+    if(isNew) render();
+    setPill('发现 ' + Object.keys(hosts).length + ' 台可连接设备', false);
+  }
+
+  function scan(){
+    setPill('正在搜索设备…', true);
+    say({ type:'winsim:who' });
+    setTimeout(function(){
+      var n = Object.keys(hosts).length;
+      if(!n) setPill('暂未发现设备', false);
+      else setPill('发现 ' + n + ' 台可连接设备', false);
+    }, 1600);
+  }
+
+  function closeMask(){
+    mask.classList.remove('on');
+    if(timer){ clearTimeout(timer); timer = null; }
+    pending = null;
+  }
+  function openMask(html){ dlg.innerHTML = html; mask.classList.add('on'); }
+
+  function waiting(host){
+    openMask('<div class="dlg-h"><div class="dlg-ic"><span class="spin"></span></div>' +
+      '<div><h3>正在等待对方确认</h3><p>连接请求已发给 <span class="name">' + esc(host.name) + '</span>。<br>请在主屏上点“允许连接”，两块屏才会拼起来。</p></div></div>' +
+      '<div class="dlg-b"><button data-cancel="1">取消请求</button></div>');
+    timer = setTimeout(function(){
+      if(!pending) return;
+      var p = pending; pending = null;
+      result(false, '对方没有响应', '请求超时了。确认主屏的虚拟桌面还开着，然后再试一次。', p.host);
+    }, 30000);
+  }
+  function result(ok, title, text, host){
+    closeMask();
+    openMask('<div class="dlg-h"><div class="dlg-ic ' + (ok ? 'ok' : 'bad') + '">' + (ok ? '✓' : '!') + '</div>' +
+      '<div><h3>' + esc(title) + '</h3><p>' + text + '</p></div></div>' +
+      '<div class="dlg-b"><button class="primary" data-ok="1">' + (ok ? '进入第二块屏' : '知道了') + '</button></div>');
+    dlg.querySelector('[data-ok]').onclick = function(){
+      if(ok && host && host.url){
+        var u = host.url + (host.url.indexOf('?') >= 0 ? '&' : '?') + 'screen=2';
+        location.href = u;
+      }else{
+        closeMask();
+      }
+    };
+  }
+
+  function request(host){
+    if(!host || pending) return;
+    pending = { host:host, at:Date.now() };
+    say({ type:'winsim:request', from:{ id:MY_ID, tabId:MY_TAB, name:MY_NAME }, hostId:host.id, ts:Date.now() });
+    waiting(host);
+  }
+
+  try{
+    bc = new BroadcastChannel('winsim.desktop.v1');
+    bc.onmessage = function(ev){
+      var d = ev.data || {};
+      if(d.type === 'winsim:hello'){ addHost(d); return; }
+      if(d.type === 'winsim:reply' && d.to === MY_TAB && pending){
+        var p = pending;
+        if(d.accepted){
+          pending = null;
+          result(true, '对方已同意连接', '两块屏幕正在拼成一个桌面，马上切换到第二块屏。', { url:d.hostUrl || p.host.url, name:p.host.name });
+        }else if(d.blacklisted){
+          pending = null;
+          try{
+            var bl = JSON.parse(localStorage.getItem('winsim.blacklist.seen') || '[]');
+            if(bl.indexOf(p.host.id) < 0){ bl.push(p.host.id); localStorage.setItem('winsim.blacklist.seen', JSON.stringify(bl)); }
+          }catch(e){}
+          delete hosts[p.host.id];
+          render();
+          result(false, '对方已把你拉黑', '这台设备拒绝了你的连接请求，并把你加入了黑名单。之后不能再向它发送请求。', p.host);
+        }else{
+          pending = null;
+          result(false, '对方拒绝了连接', '对方没有同意这次连接。可以换一台设备再试。', p.host);
+        }
       }
     };
   }catch(e){}
 
-  function ping(){ try{ if(ch) ch.postMessage({ type:'winsim:who' }); }catch(e){} }
-  function prune(){
+  listEl.addEventListener('click', function(e){
+    var b = e.target.closest('[data-connect]');
+    if(!b) return;
+    var h = hosts[b.dataset.connect];
+    if(h) request(h);
+  });
+  $('btnRefresh').addEventListener('click', function(){
+    hosts = {};
+    render();
+    scan();
+  });
+
+  mask.addEventListener('click', function(e){
+    if(e.target === mask){ closeMask(); return; }
+    if(e.target.closest('[data-cancel]')){
+      if(pending) say({ type:'winsim:cancel', from:{ id:MY_ID, tabId:MY_TAB } });
+      closeMask();
+    }
+    if(e.target.closest('[data-ok]')){ /* handled by onclick */ }
+  });
+
+  scan();
+  setInterval(function(){
+    if(!pending) say({ type:'winsim:who' });
+  }, 7000);
+  setInterval(function(){
     var now = Date.now(), changed = false;
-    autoDevices.forEach(function(v, k){ if(now - v.seen > 12000){ autoDevices.delete(k); changed = true; } });
-    if(changed) renderAuto();
-  }
-  setInterval(function(){ ping(); prune(); }, 3000);
-  ping();
-
-  function renderAuto(){
-    autoCount.textContent = String(autoDevices.size);
-    if(!autoDevices.size){
-      autoList.innerHTML = '<div class="empty">同一浏览器里打开虚拟桌面，会自动出现在这里</div>';
-      return;
-    }
-    autoList.innerHTML = '';
-    autoDevices.forEach(function(d){
-      autoList.appendChild(deviceCard({
-        name:d.name, sub:prettyUrl(d.url), url:d.url, badge:'在线', icon:'🖥'
-      }));
+    Object.keys(hosts).forEach(function(k){
+      if(now - hosts[k].ts > 15000){ delete hosts[k]; changed = true; }
     });
-  }
-
-  function deviceCard(o){
-    var el = document.createElement('div');
-    el.className = 'dev' + (current && current.url === o.url ? ' on' : '');
-    el.innerHTML = '<span class="di">' + (o.icon || '▣') + '</span>' +
-      '<div class="dt"><b>' + esc(o.name) + '</b><span>' + esc(o.sub || '') + '</span></div>' +
-      (o.badge ? '<span class="badge">' + esc(o.badge) + '</span>' : '');
-    el.addEventListener('click', function(){ connect(o.url, o.name); });
-    return el;
-  }
-
-  /* ---------- 局域网扫描 ---------- */
-  function parseRange(v){
-    var out = [], m = String(v).match(/^(\d+)\s*-\s*(\d+)$/);
-    if(m){
-      var a = Math.max(1, +m[1]), b = Math.min(254, +m[2]);
-      for(var i = a; i <= b; i++) out.push(i);
-    } else {
-      String(v).split(',').forEach(function(x){ var n = parseInt(x, 10); if(n >= 1 && n <= 254) out.push(n); });
-    }
-    return out;
-  }
-  function probe(ip, port, timeout){
-    var ctrl = null, timer = null;
-    try{ ctrl = new AbortController(); }catch(e){}
-    var t0 = performance.now();
-    var p = fetch('http://' + ip + ':' + port + '/', {
-      mode:'no-cors', cache:'no-store', credentials:'omit', signal:ctrl ? ctrl.signal : undefined
-    }).then(function(){ return { ok:true, ms:Math.round(performance.now() - t0) }; })
-      .catch(function(){ return { ok:false }; });
-    var guard = new Promise(function(res){
-      timer = setTimeout(function(){ try{ if(ctrl) ctrl.abort(); }catch(e){} res({ ok:false }); }, timeout || 900);
-    });
-    return Promise.race([p, guard]).then(function(r){ clearTimeout(timer); return r; });
-  }
-  async function scan(){
-    var subnet = $('#subnet').value.trim().replace(/\.$/, '');
-    var hosts = parseRange($('#range').value.trim() || '1-254');
-    var ports = $('#ports').value.split(',').map(function(x){ return parseInt(x, 10); }).filter(function(n){ return n > 0 && n < 65536; });
-    if(!/^\d{1,3}(\.\d{1,3}){2}$/.test(subnet) || !hosts.length || !ports.length){
-      hint.textContent = '网段或端口格式不对：网段像 192.168.1，端口用逗号分隔。';
-      return;
-    }
-    var btn = $('#btnScan'); btn.disabled = true; btn.textContent = '扫描中…';
-    lanDevices = []; lanList.innerHTML = '<div class="empty">正在探测 ' + hosts.length * ports.length + ' 个地址…</div>';
-    var total = hosts.length * ports.length, done = 0, found = 0;
-    var queue = [];
-    hosts.forEach(function(h){ ports.forEach(function(p){ queue.push([subnet + '.' + h, p]); }); });
-    var workers = Math.min(16, total);
-    var bar = $('#scanBar'); bar.style.width = '0';
-
-    async function worker(){
-      while(queue.length){
-        var job = queue.shift();
-        var r = await probe(job[0], job[1]);
-        done++;
-        if(done % 6 === 0 || done === total) bar.style.width = Math.round(done / total * 100) + '%';
-        if(r.ok){
-          found++;
-          lanDevices.push({ ip:job[0], port:job[1], ms:r.ms, url:'http://' + job[0] + ':' + job[1] + '/' });
-          renderLan();
-        }
-      }
-    }
-    await Promise.all(Array.from({ length:workers }, worker));
-
-    btn.disabled = false; btn.textContent = '扫描';
-    bar.style.width = '100%';
-    if(!found) lanList.innerHTML = '<div class="empty">没有发现响应 HTTP 的设备。确认和对方在同一个 Wi-Fi，且对方开着网页服务。</div>';
-    hint.textContent = '扫描完成：' + total + ' 个地址里发现 ' + found + ' 个有响应的设备。浏览器只能探测“通不通”，读不到设备名，所以连接时需要你人工确认。';
-  }
-  function renderLan(){
-    lanList.innerHTML = '';
-    lanDevices.forEach(function(d){
-      lanList.appendChild(deviceCard({
-        name:d.ip + ':' + d.port, sub:'HTTP 设备 · ' + d.ms + ' ms', url:d.url, badge:'可连接', icon:'📶'
-      }));
-    });
-  }
-
-  /* ---------- 连接 / 显示 ---------- */
-  var savedKey = 'winsim.second.saved.v1';
-  function loadSaved(){
-    try{ saved = JSON.parse(localStorage.getItem(savedKey) || '[]'); }catch(e){ saved = []; }
-    renderSaved();
-  }
-  function saveDevice(url, name){
-    url = normUrl(url);
-    if(!url) return;
-    if(!saved.some(function(x){ return x.url === url; })){
-      saved.unshift({ url:url, name:name || prettyUrl(url) });
-      saved = saved.slice(0, 8);
-      try{ localStorage.setItem(savedKey, JSON.stringify(saved)); }catch(e){}
-    }
-    renderSaved();
-  }
-  function renderSaved(){
-    savedList.innerHTML = '';
-    if(!saved.length){ savedList.innerHTML = '<div class="empty">连接过的设备会保存在这里</div>'; return; }
-    saved.forEach(function(s){
-      savedList.appendChild(deviceCard({ name:s.name, sub:s.url, url:s.url, icon:'★' }));
-    });
-  }
-
-  function connect(url, name){
-    url = normUrl(url);
-    if(!url) return;
-    if(!/[?&]auto=1/.test(url)){
-      var plain = '';
-      try{ plain = decodeURIComponent(url); }catch(e){ plain = url; }
-      if(/\/$/.test(plain) || plain.indexOf('虚拟桌面') >= 0){
-        url += (url.indexOf('?') >= 0 ? '&' : '?') + 'auto=1';
-      }
-    }
-    current = { url:url, name:name || prettyUrl(url) };
-    screenEl.classList.add('live');
-    frame.src = url;
-    document.title = (name || '虚拟桌面') + ' · 第二块显示屏';
-    statusEl.classList.remove('warn');
-    statusTxt.textContent = '已连接 · ' + prettyUrl(url);
-    hint.innerHTML = '已连接 <b>' + esc(name || url) + '</b>。如果画面空白，多半是对方页面禁止被嵌入，点“新标签打开”即可。';
-    saveDevice(url, name);
-    renderAuto(); renderLan(); renderSaved();
-  }
-  function disconnect(){
-    current = null;
-    screenEl.classList.remove('live');
-    frame.removeAttribute('src');
-    statusEl.classList.remove('warn');
-    statusTxt.textContent = '未连接';
-    document.title = '第二块显示屏 · 虚拟桌面';
-    hint.textContent = '已断开。上面的设备列表还可以继续选择。';
-    renderAuto(); renderLan(); renderSaved();
-  }
-  function setMode(m){
-    mode = m;
-    screenEl.classList.toggle('extend', m === 'extend');
-    document.querySelectorAll('#modeSeg button').forEach(function(b){ b.classList.toggle('on', b.dataset.mode === m); });
-    hint.textContent = m === 'extend'
-      ? '扩展模式：现在显示的是桌面右半边（相当于把桌面延伸到这块屏）。'
-      : '复制模式：这块屏和主屏显示同一个桌面。';
-  }
-
-  $('#btnScan').addEventListener('click', scan);
-  $('#btnAdd').addEventListener('click', function(){
-    var v = $('#manual').value.trim();
-    if(!v) return;
-    connect(v, prettyUrl(normUrl(v)));
-    $('#manual').value = '';
-  });
-  $('#manual').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnAdd').click(); });
-  $('#modeSeg').addEventListener('click', function(e){
-    var b = e.target.closest('[data-mode]'); if(b) setMode(b.dataset.mode);
-  });
-  $('#btnReload').addEventListener('click', function(){ if(current) frame.src = current.url; });
-  $('#btnOpen').addEventListener('click', function(){ if(current) window.open(current.url, '_blank', 'noopener'); });
-  $('#btnFull').addEventListener('click', function(){
-    var el = screenEl;
-    if(document.fullscreenElement){ document.exitFullscreen(); return; }
-    if(el.requestFullscreen) el.requestFullscreen();
-  });
-  $('#btnClose').addEventListener('click', disconnect);
-  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && !document.fullscreenElement) disconnect(); });
-
-  /* ---------- 预置候选：同目录 / 同站点 ---------- */
-  loadSaved();
-  (function preset(){
-    var cands = [];
-    if(location.protocol === 'file:'){
-      cands.push({ name:'本机文件 · 虚拟桌面_触屏版.html', url:'./虚拟桌面_触屏版.html?auto=1', sub:'同一个文件夹里的单文件桌面' });
-    } else {
-      var base = location.origin + location.pathname.replace(/[^/]*$/, '');
-      cands.push({ name:'本机云端桌面', url:base + '?auto=1', sub:'同站点的虚拟桌面（推荐）' });
-    }
-    if(!saved.length) savedList.innerHTML = '';
-    cands.forEach(function(c){
-      savedList.appendChild(deviceCard({ name:c.name, sub:c.sub, url:c.url, icon:'▤' }));
-    });
-  })();
-
-  renderAuto();
-  statusTxt.textContent = '自动发现中 · 未连接';
-  var pingTimer = setInterval(function(){
-    if(!current) statusTxt.textContent = '自动发现中 · 未连接';
-  }, 4000);
-  void pingTimer;
+    if(changed) render();
+  }, 5000);
 })();
 </script>
 </body>
 </html>
+
+
+

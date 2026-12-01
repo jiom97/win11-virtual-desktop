@@ -7939,19 +7939,7 @@ function refreshExplorers(){
   }catch(e){}
 }
 
-/* ==================== 以第二块屏身份广播自己 ==================== */
-try{
-  var __bc = new BroadcastChannel('winsim.desktop.v1');
-  function __announce(){
-    try{ __bc.postMessage({ type:'winsim:hello', url:location.href, name:'KOTIN-PC · 虚拟桌面', ts:Date.now() }); }catch(e){}
-  }
-  __bc.onmessage = function(e){
-    var d = e.data || {};
-    if(d.type === 'winsim:who') __announce();
-  };
-  __announce();
-  setInterval(__announce, 4000);
-}catch(e){}
+/* 第二块显示屏互联逻辑在 features_vd2.js 中 */
 
 
 function cmdHTML(){
@@ -9412,6 +9400,719 @@ try{
 }catch(e){}
 try{ updatePerfMode(); }catch(e){}
 
+/* ==================== 第二块显示屏 · 真拼接（扩展桌面） ==================== */
+var VD2_IS_S2 = /[?&]screen=2(?:&|$)/.test(location.search);
+var VD2_HOST_URL = location.href.split('#')[0].split('?')[0];
+var VD2_NAME = 'KOTIN-PC · 虚拟桌面';
+var VD2_ID = '';
+var VD2_BC = null;
+var VD2_S2_TS = 0;
+var VD2_S2_SEEN = false;
+var VD2_TAB = '';
+var VD2_ASKING = false;
+
+try{
+  VD2_ID = localStorage.getItem('winsim.device.id') || '';
+  if(!VD2_ID){
+    VD2_ID = 'd' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    localStorage.setItem('winsim.device.id', VD2_ID);
+  }
+}catch(e){ if(!VD2_ID) VD2_ID = 'd' + Math.random().toString(36).slice(2, 10); }
+
+VD2_TAB = VD2_ID + 't' + Math.random().toString(36).slice(2, 7);
+function vd2Esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
+    return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c];
+  });
+}
+function vd2Say(m){
+  if(VD2_BC){ try{ VD2_BC.postMessage(m); }catch(e){} }
+}
+function vd2Hello(){
+  vd2Say({ type:'winsim:hello', url:VD2_HOST_URL, name:VD2_NAME, deviceId:VD2_ID, tabId:VD2_TAB, screen2:VD2_IS_S2, ts:Date.now() });
+}
+function vd2BlockList(){
+  try{
+    var a = JSON.parse(localStorage.getItem('winsim.blacklist') || '[]');
+    return Object.prototype.toString.call(a) === '[object Array]' ? a : [];
+  }catch(e){ return []; }
+}
+function vd2Block(id){
+  try{
+    var a = vd2BlockList();
+    if(a.indexOf(id) < 0){ a.push(id); localStorage.setItem('winsim.blacklist', JSON.stringify(a)); }
+  }catch(e){}
+}
+function vd2Reply(d, src, extra){
+  var m = {
+    type:'winsim:reply',
+    to:(d.from && (d.from.tabId || d.from.id)) || d.deviceId || '',
+    deviceId:VD2_ID,
+    hostUrl:VD2_HOST_URL
+  };
+  if(extra){ for(var k in extra){ if(extra.hasOwnProperty(k)) m[k] = extra[k]; } }
+  if(src && src.postMessage){
+    try{ src.postMessage(m, '*'); return; }catch(e){}
+  }
+  vd2Say(m);
+}
+
+/* 主机端：处理连接请求 */
+var VD2_CUR_ASK = null;
+function vd2AskHost(from, src){
+  if(VD2_ASKING){
+    vd2Reply({ from:from }, src, { accepted:false, busy:true });
+    return;
+  }
+  VD2_ASKING = true;
+  var oldTitle = document.title;
+  document.title = '● 连接请求 · 虚拟桌面';
+  try{ window.focus(); }catch(e){}
+  var mask = document.createElement('div');
+  mask.className = 'pj-mask';
+  mask.innerHTML = '' +
+    '<div class="pj-dlg" role="dialog" aria-modal="true">' +
+      '<div class="pj-head"><div class="pj-ico">🖥</div><div>' +
+        '<div class="pj-title">连接请求</div>' +
+        '<div class="pj-sub">有设备想作为「第二块显示屏」接入这台电脑</div>' +
+      '</div></div>' +
+      '<div class="pj-body">' +
+        '<div class="pj-dev"><span class="dot"></span><b>' + vd2Esc(from.name || '未知设备') + '</b></div>' +
+        '同意后，两块屏幕会拼成一个桌面：窗口可以从主屏拖到第二块屏，也可以在任务栏右键“移到第二块显示屏”。' +
+      '</div>' +
+      '<div class="pj-note">设备编号：' + vd2Esc(from.id || '—') + ' · 拒绝后可随时在下次请求里拉黑该设备</div>' +
+      '<div class="pj-btns">' +
+        '<button class="pj-btn danger" data-r="block">拉黑并拒绝</button>' +
+        '<button class="pj-btn" data-r="no">拒绝</button>' +
+        '<button class="pj-btn ok" data-r="yes">允许连接</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(mask);
+
+  function done(){
+    VD2_ASKING = false;
+    VD2_CUR_ASK = null;
+    document.title = oldTitle;
+    if(mask.parentNode) mask.parentNode.removeChild(mask);
+  }
+  VD2_CUR_ASK = { id:from.id, tabId:from.tabId, close:done };
+  mask.addEventListener('click', function(e){
+    var b = e.target.closest('.pj-btn');
+    if(!b) return;
+    var r = b.dataset.r;
+    if(r === 'yes'){
+      vd2Reply({ from:from }, src, { accepted:true });
+      done();
+      toast('已允许「' + (from.name || '设备') + '」接入，第二块显示屏正在拼接…');
+    }else if(r === 'no'){
+      vd2Reply({ from:from }, src, { accepted:false });
+      done();
+      toast('已拒绝连接请求');
+    }else if(r === 'block'){
+      vd2Block(from.id);
+      vd2Reply({ from:from }, src, { accepted:false, blacklisted:true });
+      done();
+      toast('已拉黑该设备，之后它无法再请求连接');
+    }
+  });
+}
+
+/* 消息分发 */
+function vd2Handle(d, src){
+  if(!d || typeof d !== 'object' || !d.type) return;
+
+  if(d.type === 'winsim:hello'){
+    if(d.tabId !== VD2_TAB && d.screen2 && !VD2_IS_S2){
+      VD2_S2_TS = Date.now();
+      if(!VD2_S2_SEEN){
+        VD2_S2_SEEN = true;
+        toast('第二块显示屏已连接 · 扩展桌面已拼接');
+      }
+    }
+    return;
+  }
+
+  if(d.type === 'winsim:who'){
+    var hi = { type:'winsim:hello', url:VD2_HOST_URL, name:VD2_NAME, deviceId:VD2_ID, tabId:VD2_TAB, screen2:VD2_IS_S2, ts:Date.now() };
+    if(src && src.postMessage){ try{ src.postMessage(hi, '*'); return; }catch(e){} }
+    vd2Say(hi);
+    return;
+  }
+
+  if(d.type === 'winsim:ping'){
+    var pong = { type:'winsim:pong', name:VD2_NAME, deviceId:VD2_ID, tabId:VD2_TAB, screen2:VD2_IS_S2, url:VD2_HOST_URL };
+    if(src && src.postMessage){ try{ src.postMessage(pong, '*'); }catch(e){} }
+    return;
+  }
+
+  if(d.type === 'winsim:request'){
+    if(VD2_IS_S2) return;
+    var from = d.from || { id:'unknown', name:'未知设备' };
+    if(vd2BlockList().indexOf(from.id) >= 0){
+      vd2Reply(d, src, { accepted:false, blacklisted:true });
+      return;
+    }
+    vd2AskHost(from, src);
+    return;
+  }
+
+  if(d.type === 'winsim:cancel'){
+    if(VD2_CUR_ASK && d.from && (d.from.tabId ? d.from.tabId === VD2_CUR_ASK.tabId : d.from.id === VD2_CUR_ASK.id)){
+      var fn = VD2_CUR_ASK.close;
+      if(fn) fn();
+      toast('对方取消了连接请求');
+    }
+    return;
+  }
+
+  if(d.type === 'winsim:screen2'){
+    if(!VD2_IS_S2){
+      VD2_S2_TS = Date.now();
+      if(!VD2_S2_SEEN){
+        VD2_S2_SEEN = true;
+        toast('第二块显示屏已连接 · 扩展桌面已拼接');
+      }
+    }
+    return;
+  }
+
+  if(d.type === 'winsim:move'){
+    if(VD2_IS_S2 && d.to === 'screen2'){
+      try{ openApp(d.app); }catch(e){}
+      toast('已接收窗口：' + (d.title || d.app));
+    }else if(!VD2_IS_S2 && d.to === 'host'){
+      try{ openApp(d.app); }catch(e){}
+      toast('窗口已移回主屏：' + (d.title || d.app));
+    }
+    return;
+  }
+}
+
+function vd2MoveTo(target, id){
+  if(!APPS[id]) return;
+  var t = APPS[id].title;
+  if(target === 'screen2' && !VD2_IS_S2){
+    if(!VD2_S2_TS || Date.now() - VD2_S2_TS > 12000){
+      toast('第二块显示屏未连接，请先在 设置 › 系统 › 屏幕 › 链接显示屏 里连接');
+      return;
+    }
+    vd2Say({ type:'winsim:move', to:'screen2', app:id, title:t });
+    if(openWins[id]) closeAppWin(id);
+    toast('已移到第二块显示屏：' + t);
+  }else if(target === 'host' && VD2_IS_S2){
+    vd2Say({ type:'winsim:move', to:'host', app:id, title:t });
+    if(openWins[id]) closeAppWin(id);
+    toast('已移回主显示屏：' + t);
+  }
+}
+
+/* 第二块屏启动 */
+function vd2Screen2Boot(){
+  document.body.classList.add('screen2');
+  if(!document.body.classList.contains('ready')){
+    window.__FILE_MODE = 'virtual';
+    try{ enterMode('landscape'); }catch(e){}
+  }
+  setTimeout(function(){
+    document.body.classList.add('screen2');
+    var di = document.getElementById('deskIcons');
+    if(di) di.style.display = 'none';
+    var b = document.createElement('div');
+    b.className = 's2-badge';
+    b.innerHTML = '<i></i>第二块显示屏 · 已拼接为主屏的扩展桌面';
+    document.body.appendChild(b);
+    setTimeout(function(){ b.classList.add('dim'); }, 6500);
+  }, 460);
+  vd2Say({ type:'winsim:screen2', deviceId:VD2_ID, tabId:VD2_TAB, ts:Date.now() });
+  setInterval(function(){
+    vd2Say({ type:'winsim:screen2', deviceId:VD2_ID, tabId:VD2_TAB, ts:Date.now() });
+  }, 2500);
+}
+
+/* 任务栏右键：把窗口送到另一块屏 */
+document.addEventListener('contextmenu', function(e){
+  var b = e.target.closest ? e.target.closest('.tb-btn[data-app]') : null;
+  if(!b) return;
+  var id = b.dataset.app, app = APPS[id];
+  if(!app) return;
+  e.preventDefault();
+  e.stopPropagation();
+  var items = [['打开 ' + app.title, function(){ openApp(id); }]];
+  if(VD2_IS_S2){
+    items.push(['移回主显示屏', function(){ vd2MoveTo('host', id); }]);
+  }else{
+    var on = VD2_S2_TS && Date.now() - VD2_S2_TS < 12000;
+    items.push([on ? '移到第二块显示屏' : '第二块显示屏未连接', function(){ vd2MoveTo('screen2', id); }]);
+  }
+  items.push(['从任务栏取消固定', function(){
+    TB_PINS = TB_PINS.filter(function(x){ return x !== id; });
+    saveTbPins();
+    paintTbPins();
+    toast('已从任务栏取消固定：' + app.title);
+  }]);
+  showCtx(e.clientX, e.clientY, items);
+}, true);
+
+/* 按住标题栏把窗口拖出屏幕边缘 = 移到另一块屏 */
+var vd2ByBar = false;
+document.addEventListener('pointerdown', function(e){
+  vd2ByBar = !!(e.target.closest && e.target.closest('.win-title') && !e.target.closest('.ctl'));
+}, true);
+window.addEventListener('pointerup', function(){
+  var byBar = vd2ByBar;
+  vd2ByBar = false;
+  if(!byBar) return;
+  var w = document.querySelector('.win.dragging');
+  if(!w) return;
+  var id = w.dataset.app;
+  var left = parseFloat(w.style.left) || 0;
+  if(!VD2_IS_S2){
+    if(VD2_S2_TS && Date.now() - VD2_S2_TS < 12000 && left > deskW() - 140){
+      setTimeout(function(){ vd2MoveTo('screen2', id); }, 0);
+    }
+  }else{
+    if(left < -w.offsetWidth + 140){
+      setTimeout(function(){ vd2MoveTo('host', id); }, 0);
+    }
+  }
+}, true);
+
+try{
+  VD2_BC = new BroadcastChannel('winsim.desktop.v1');
+  VD2_BC.onmessage = function(ev){ vd2Handle(ev.data, null); };
+}catch(e){}
+window.addEventListener('message', function(ev){ vd2Handle(ev.data, ev.source); });
+vd2Hello();
+setInterval(vd2Hello, 4000);
+if(VD2_IS_S2) vd2Screen2Boot();
+
+/* ==================== 运行窗口（Win+R） ==================== */
+var RUN_KEY = 'winsim.run.hist.v1';
+
+function runHist(){
+  try{
+    var a = JSON.parse(localStorage.getItem(RUN_KEY) || '[]');
+    return Object.prototype.toString.call(a) === '[object Array]' ? a : [];
+  }catch(e){ return []; }
+}
+function runHistAdd(v){
+  v = String(v || '').trim();
+  if(!v) return;
+  var a = runHist().filter(function(x){ return x.toLowerCase() !== v.toLowerCase(); });
+  a.unshift(v);
+  try{ localStorage.setItem(RUN_KEY, JSON.stringify(a.slice(0, 10))); }catch(e){}
+}
+function runIconSvg(){
+  return '<svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">' +
+    '<rect x="2" y="4" width="28" height="24" rx="3" fill="#dbe9fb" stroke="#7fa8d9"/>' +
+    '<path d="M2 7a3 3 0 0 1 3-3h22a3 3 0 0 1 3 3v4H2z" fill="#2f6fd0"/>' +
+    '<rect x="5" y="13" width="12" height="2" rx="1" fill="#6d8db3"/>' +
+    '<rect x="5" y="18" width="19" height="2" rx="1" fill="#8aa6c6"/>' +
+    '<rect x="5" y="23" width="9" height="2" rx="1" fill="#8aa6c6"/>' +
+    '</svg>';
+}
+function runClose(){
+  var el = document.getElementById('runWin');
+  if(el && el.parentNode) el.parentNode.removeChild(el);
+}
+function runError(msg, title){
+  var old = document.getElementById('runMsg');
+  if(old && old.parentNode) old.parentNode.removeChild(old);
+  var el = document.createElement('div');
+  el.id = 'runMsg';
+  el.className = 'run-msg';
+  el.innerHTML = '<div class="run-bar"><div class="rt">' + vd2Esc(title || '运行') + '</div>' +
+      '<button class="run-x" data-x="1">✕</button></div>' +
+    '<div class="rm-body"><div class="rm-ico">!</div><div>' + vd2Esc(msg) + '</div></div>' +
+    '<div class="rm-btns"><button data-x="1">确定</button></div>';
+  document.body.appendChild(el);
+  el.style.left = Math.max(16, Math.round((document.getElementById('desktop').offsetWidth - 382) / 2)) + 'px';
+  el.style.top = Math.max(40, Math.round((document.getElementById('desktop').offsetHeight - 190) / 2)) + 'px';
+  el.addEventListener('click', function(e){
+    if(e.target.closest('[data-x]') && el.parentNode) el.parentNode.removeChild(el);
+  });
+}
+
+var RUN_BROWSE = [
+  ['cmd.exe', 'Windows 命令处理程序'],
+  ['notepad.exe', '记事本'],
+  ['calc.exe', '计算器'],
+  ['mspaint.exe', '画图'],
+  ['taskmgr.exe', '任务管理器'],
+  ['msconfig.exe', '系统配置'],
+  ['regedit.exe', '注册表编辑器'],
+  ['control.exe', '控制面板'],
+  ['explorer.exe', 'Windows 资源管理器'],
+  ['winver.exe', '关于 Windows']
+];
+function runBrowse(cb){
+  var mask = document.createElement('div');
+  mask.className = 'wv-mask';
+  mask.innerHTML = '<div class="runwin" style="position:relative;width:520px">' +
+      '<div class="run-bar"><div class="rt">浏览</div><button class="run-x" data-x="1">✕</button></div>' +
+      '<div class="run-body" style="padding-bottom:10px">' +
+        '<div style="font-size:12px;color:#333;margin-bottom:8px">查找范围：C:\\Windows\\System32</div>' +
+        '<div style="border:1px solid #a9a9a9;background:#fff;height:220px;overflow:auto" data-list>' +
+          RUN_BROWSE.map(function(x){
+            return '<div data-f="' + x[0] + '" style="display:flex;gap:10px;padding:5px 8px;cursor:pointer;font-size:12px;color:#222">' +
+              '<span style="width:16px">▣</span><b style="font-weight:400">' + x[0] + '</b>' +
+              '<span style="color:#777">' + x[1] + '</span></div>';
+          }).join('') +
+        '</div>' +
+        '<div class="run-btns" style="margin-top:12px"><button data-x="1">取消</button></div>' +
+      '</div></div>';
+  document.body.appendChild(mask);
+  mask.addEventListener('click', function(e){
+    var row = e.target.closest('[data-f]');
+    if(row){ cb(row.dataset.f); mask.parentNode.removeChild(mask); return; }
+    if(e.target.closest('[data-x]')) mask.parentNode.removeChild(mask);
+  });
+}
+
+function runCommand(raw){
+  var v = String(raw || '').trim();
+  if(!v) return false;
+  var low = v.toLowerCase();
+  var base = low.replace(/^.*[\\\/]/, '');
+  var map = {
+    'cmd':'cmd', 'cmd.exe':'cmd',
+    'notepad':'notepad', 'notepad.exe':'notepad',
+    'calc':'calc', 'calc.exe':'calc',
+    'taskmgr':'taskmgr', 'taskmgr.exe':'taskmgr',
+    'msconfig':'msconfig', 'msconfig.exe':'msconfig',
+    'explorer':'explorer', 'explorer.exe':'explorer',
+    'control':'control', 'control.exe':'control',
+    'regedit':'regedit', 'regedit.exe':'regedit',
+    'winver':'winver', 'winver.exe':'winver',
+    'shutdown':'shutdown', 'shutdown.exe':'shutdown'
+  };
+  var hit = map[base];
+
+  if(hit){
+    if(hit === 'shutdown'){
+      var args = low.split(/\s+/).slice(1);
+      if(args.indexOf('/r') >= 0){ runClose(); runHistAdd(v); sysRestart(); return true; }
+      if(args.indexOf('/s') >= 0){ runClose(); runHistAdd(v); sysShutdown(); return true; }
+      if(args.indexOf('/a') >= 0){ toast('没有正在进行的关机'); return true; }
+      runError('用法: shutdown [/i | /l | /s | /r | /a] [/t xxx] [/f]\n\n  /s  关闭计算机\n  /r  重启计算机\n  /a  中止关机', 'shutdown');
+      return true;
+    }
+    if(hit === 'winver'){ runClose(); runHistAdd(v); showWinver(); return true; }
+    if(hit === 'regedit'){ runClose(); runHistAdd(v); openApp('regedit'); return true; }
+    if(hit === 'control'){ runClose(); runHistAdd(v); openApp('settings'); return true; }
+    runClose();
+    runHistAdd(v);
+    openApp(hit);
+    return true;
+  }
+
+  if(/^[a-z]:[\\\/]/i.test(v) || /^\\\\/.test(v)){
+    runClose();
+    runHistAdd(v);
+    openApp('explorer', { path:v.replace(/\\/g, '/') });
+    return true;
+  }
+  if(/^(https?:)?\/\//i.test(v) || /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(v)){
+    runClose();
+    runHistAdd(v);
+    try{ window.open(/^https?:/i.test(v) ? v : 'https://' + v.replace(/^\/\//, ''), '_blank'); }catch(e){}
+    return true;
+  }
+  runError("Windows 找不到文件 '" + v + "'。请确定文件名是否正确后，再试一次。", '运行');
+  return false;
+}
+
+function openRun(prefill){
+  var old = document.getElementById('runWin');
+  if(old){
+    var oi = old.querySelector('.run-input');
+    if(oi){ oi.focus(); oi.select(); }
+    return;
+  }
+  var el = document.createElement('div');
+  el.id = 'runWin';
+  el.className = 'runwin';
+  el.innerHTML = '' +
+    '<div class="run-bar" data-drag="1"><div class="rt">运行</div><button class="run-x" data-x="1" title="关闭">✕</button></div>' +
+    '<div class="run-body">' +
+      '<div class="run-top"><div class="run-ico">' + runIconSvg() + '</div>' +
+        '<p>Windows 将根据你所输入的名称，为你打开相应的程序、文件夹、文档或 Internet 资源。</p></div>' +
+      '<div class="run-line"><label for="runInput">打开(O):</label>' +
+        '<div class="run-combo"><input id="runInput" class="run-input" spellcheck="false" autocomplete="off" value="' + vd2Esc(prefill || '') + '">' +
+          '<button class="run-arrow" data-a="hist" title="最近使用">▼</button>' +
+          '<div class="run-hist" data-hist></div>' +
+        '</div></div>' +
+      '<div class="run-btns"><button class="primary" data-a="ok">确定</button>' +
+        '<button data-a="cancel">取消</button><button data-a="browse">浏览(B)…</button></div>' +
+    '</div>';
+  document.body.appendChild(el);
+  var dw = deskW(), dh = deskH();
+  el.style.left = '16px';
+  el.style.top = Math.max(12, dh - 48 - 214 - 14) + 'px';
+
+  var input = el.querySelector('.run-input');
+  var hist = el.querySelector('[data-hist]');
+
+  function paintHist(){
+    var a = runHist();
+    hist.innerHTML = a.length ? a.map(function(x){ return '<div data-h="' + vd2Esc(x) + '">' + vd2Esc(x) + '</div>'; }).join('') :
+      '<div style="color:#888;cursor:default">（没有最近使用的项目）</div>';
+  }
+  function toggleHist(force){
+    paintHist();
+    var on = force === undefined ? !hist.classList.contains('on') : !!force;
+    hist.classList.toggle('on', on);
+  }
+  function submit(){
+    var v = input.value;
+    if(!v.trim()) return;
+    if(runCommand(v)) runHistAdd(v);
+  }
+
+  el.addEventListener('click', function(e){
+    if(e.target.closest('[data-x]')){ runClose(); return; }
+    var a = e.target.closest('[data-a]');
+    if(a){
+      var act = a.dataset.a;
+      if(act === 'ok') submit();
+      else if(act === 'cancel') runClose();
+      else if(act === 'browse') runBrowse(function(f){ input.value = f; input.focus(); });
+      else if(act === 'hist') toggleHist();
+      return;
+    }
+    var h = e.target.closest('[data-h]');
+    if(h){ input.value = h.dataset.h; input.focus(); toggleHist(false); return; }
+  });
+  input.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); submit(); }
+    else if(e.key === 'Escape'){ e.preventDefault(); runClose(); }
+    else if(e.key === 'ArrowDown' && e.altKey){ e.preventDefault(); toggleHist(true); }
+  });
+  input.addEventListener('input', function(){ toggleHist(false); });
+  document.addEventListener('pointerdown', function closeHist(e){
+    if(!document.getElementById('runWin')){ document.removeEventListener('pointerdown', closeHist, true); return; }
+    if(!e.target.closest('.runwin')) toggleHist(false);
+  }, true);
+
+  /* 拖动 */
+  var bar = el.querySelector('[data-drag]');
+  bar.addEventListener('pointerdown', function(e){
+    if(e.target.closest('[data-x]')) return;
+    var sx = e.clientX, sy = e.clientY;
+    var ol = parseFloat(el.style.left) || 0, ot = parseFloat(el.style.top) || 0;
+    function mv(ev){
+      el.style.left = Math.max(-40, Math.min(dw - 120, ol + ev.clientX - sx)) + 'px';
+      el.style.top = Math.max(0, Math.min(dh - 60, ot + ev.clientY - sy)) + 'px';
+    }
+    function up(){ window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); }
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
+  });
+
+  setTimeout(function(){ input.focus(); input.select(); }, 30);
+}
+
+/* Win + R：浏览器拿不到系统级 Win+R 时，保留 Meta 组合与 Ctrl+Alt+R 兜底 */
+var runMeta = false, runMetaHinted = false;
+window.addEventListener('keydown', function(e){
+  var k = (e.key || '').toLowerCase();
+  if(e.key === 'Meta'){
+    runMeta = true;
+    if(!runMetaHinted){
+      runMetaHinted = true;
+      toast('系统会占用 Win 键：也可以按 Ctrl+Alt+R，或右键开始按钮 → 运行');
+    }
+    return;
+  }
+  if((e.metaKey || runMeta) && k === 'r'){
+    e.preventDefault();
+    runMeta = false;
+    openRun();
+    return;
+  }
+  if(e.ctrlKey && e.altKey && k === 'r'){
+    e.preventDefault();
+    openRun();
+  }
+}, true);
+window.addEventListener('keyup', function(e){ if(e.key === 'Meta') runMeta = false; }, true);
+
+/* 右键开始按钮：Win+X 菜单，带“运行” */
+document.addEventListener('contextmenu', function(e){
+  var st = e.target.closest ? e.target.closest('#btnStart') : null;
+  if(!st) return;
+  e.preventDefault();
+  e.stopPropagation();
+  showCtx(e.clientX, e.clientY, [
+    ['运行', function(){ openRun(); }],
+    ['任务管理器', function(){ openApp('taskmgr'); }],
+    ['设置', function(){ openApp('settings'); }],
+    ['系统配置', function(){ openApp('msconfig'); }],
+    ['关机或注销', function(){ openApp('settings'); }]
+  ]);
+}, true);
+
+/* ==================== 设置：链接显示屏入口 ==================== */
+function vd2LinkUrl(){
+  var base = location.href.split('#')[0].split('?')[0];
+  var isGh = /(^|\.)github\.io$/i.test(location.hostname);
+  var name = isGh ? 'second.html' : '第二块显示屏.html';
+  return base.replace(/[^\/]*$/, '') + encodeURIComponent(name);
+}
+function openLinkScreen(){
+  var url = vd2LinkUrl();
+  var w = null;
+  try{ w = window.open(url, '_blank'); }catch(e){}
+  if(!w) toast('浏览器拦截了新窗口，请允许本站弹出窗口后重试');
+}
+document.addEventListener('click', function(e){
+  var r = e.target.closest ? e.target.closest('[data-go="linkscreen"]') : null;
+  if(!r) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openLinkScreen();
+}, true);
+
+try{
+  SET_PAGES.multidisplay = function(){
+    SET_PARENT.multidisplay = 'screen';
+    var on = VD2_S2_TS && Date.now() - VD2_S2_TS < 12000;
+    return subHead('screen', '屏幕', '多显示器') +
+      '<div class="set-card">' +
+        '<div class="set-row"><span class="ri">' + gi('i_display', 18) + '</span><div class="rt"><b>显示器 1：通用即插即用监视器</b><span>主显示器 · 已连接</span></div></div>' +
+        '<div class="set-row"><span class="ri">' + gi('i_display', 18) + '</span><div class="rt"><b>显示器 2：' + (on ? '虚拟第二块屏' : '未检测到') + '</b><span>' + (on ? '已拼接 · 扩展桌面正在使用' : '接上第二块屏幕后可以在这里链接') + '</span></div></div>' +
+      '</div>' +
+      '<div class="set-sec">链接显示屏</div>' +
+      '<div class="set-card">' +
+        '<div class="set-row" data-go="linkscreen"><span class="ri">' + gi('i_projection', 18) + '</span>' +
+          '<div class="rt"><b>链接显示屏</b><span>' + (on ? '已连接 · 两块屏幕已拼成一个桌面' : '搜索局域网内的设备，把两块屏幕拼成一个桌面') + '</span></div><span class="chev">›</span></div>' +
+      '</div>' +
+      '<div class="set-sec">呈现模式</div>' +
+      '<div class="set-card">' +
+        '<div class="set-row" data-act="dup"><div class="rt"><b>复制这些显示器</b><span>两块屏幕显示同一画面</span></div><span class="chev">›</span></div>' +
+        '<div class="set-row" data-act="ext"><div class="rt"><b>扩展这些显示器</b><span>把桌面延伸到第二块屏幕</span></div><span class="chev">›</span></div>' +
+      '</div>';
+  };
+}catch(e){}
+
+/* ==================== 注册表编辑器 ==================== */
+var REG_DATA = {
+  'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion': [
+    ['ProductName', 'REG_SZ', 'Windows 11 专业版'],
+    ['DisplayVersion', 'REG_SZ', '23H2'],
+    ['CurrentBuild', 'REG_SZ', '22631'],
+    ['UBR', 'REG_DWORD', '0x00001039 (4153)'],
+    ['EditionID', 'REG_SZ', 'Professional'],
+    ['InstallDate', 'REG_DWORD', '0x66f2c1a2 (1727185314)'],
+    ['RegisteredOwner', 'REG_SZ', '默白不是猫_批发麻袋'],
+    ['RegisteredOrganization', 'REG_SZ', '个人'],
+    ['SystemRoot', 'REG_SZ', 'C:\\Windows']
+  ],
+  'HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0': [
+    ['ProcessorNameString', 'REG_SZ', '12th Gen Intel(R) Core(TM) i5-12400F'],
+    ['Identifier', 'REG_SZ', 'Intel64 Family 6 Model 151 Stepping 5'],
+    ['~MHz', 'REG_DWORD', '0x000009c4 (2500)']
+  ],
+  'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment': [
+    ['Path', 'REG_EXPAND_SZ', 'C:\\Windows\\system32;C:\\Windows;C:\\Windows\\System32\\Wbem'],
+    ['TEMP', 'REG_EXPAND_SZ', '%SystemRoot%\\TEMP'],
+    ['windir', 'REG_EXPAND_SZ', 'C:\\Windows'],
+    ['OS', 'REG_SZ', 'Windows_NT']
+  ],
+  'HKEY_CURRENT_USER\\Control Panel\\Desktop': [
+    ['Wallpaper', 'REG_SZ', 'C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg'],
+    ['WallpaperStyle', 'REG_SZ', '10'],
+    ['TileWallpaper', 'REG_SZ', '0']
+  ],
+  'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run': [
+    ['SecurityHealth', 'REG_SZ', 'C:\\Windows\\system32\\SecurityHealthSystray.exe']
+  ]
+};
+var REG_TREE = [
+  { p:'HKEY_CLASSES_ROOT', l:'HKEY_CLASSES_ROOT', d:0, a:false },
+  { p:'HKEY_CURRENT_USER', l:'HKEY_CURRENT_USER', d:0, a:true },
+  { p:'HKEY_CURRENT_USER\\Control Panel', l:'Control Panel', d:1, a:true },
+  { p:'HKEY_CURRENT_USER\\Control Panel\\Desktop', l:'Desktop', d:2, a:false },
+  { p:'HKEY_LOCAL_MACHINE', l:'HKEY_LOCAL_MACHINE', d:0, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SOFTWARE', l:'SOFTWARE', d:1, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft', l:'Microsoft', d:2, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT', l:'Windows NT', d:3, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion', l:'CurrentVersion', d:4, a:false },
+  { p:'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion', l:'Windows', d:3, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run', l:'Run', d:4, a:false },
+  { p:'HKEY_LOCAL_MACHINE\\HARDWARE', l:'HARDWARE', d:1, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION', l:'DESCRIPTION', d:2, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System', l:'System', d:3, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor', l:'CentralProcessor', d:4, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0', l:'0', d:5, a:false },
+  { p:'HKEY_LOCAL_MACHINE\\SYSTEM', l:'SYSTEM', d:1, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet', l:'CurrentControlSet', d:2, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control', l:'Control', d:3, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager', l:'Session Manager', d:4, a:true },
+  { p:'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', l:'Environment', d:5, a:false },
+  { p:'HKEY_USERS', l:'HKEY_USERS', d:0, a:false },
+  { p:'HKEY_CURRENT_CONFIG', l:'HKEY_CURRENT_CONFIG', d:0, a:false }
+];
+function regHTML(){
+  return '<div class="reg">' +
+    '<div class="reg-menu"><span>文件</span><span>编辑</span><span>查看</span><span>收藏夹</span><span>帮助</span></div>' +
+    '<div class="reg-path">▣ <input data-rpath readonly value="计算机\\HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"></div>' +
+    '<div class="reg-main"><div class="reg-tree" data-rtree></div>' +
+      '<div class="reg-vals"><div class="reg-vhead"><span>名称</span><span>类型</span><span>数据</span></div><div data-rvals></div></div>' +
+    '</div><div class="reg-status">共 9 个值 · 只读模式</div></div>';
+}
+function regSetup(win){
+  var treeEl = win.querySelector('[data-rtree]');
+  var valsEl = win.querySelector('[data-rvals]');
+  var pathEl = win.querySelector('[data-rpath]');
+  var cur = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion';
+  function paint(){
+    treeEl.innerHTML = REG_TREE.map(function(n){
+      return '<div class="reg-node' + (n.p === cur ? ' sel' : '') + '" data-p="' + vd2Esc(n.p) + '" style="padding-left:' + (8 + n.d * 15) + 'px">' +
+        '<span class="ar">' + (n.a ? '▾' : '') + '</span>' + vd2Esc(n.l) + '</div>';
+    }).join('');
+    pathEl.value = '计算机\\' + cur;
+    var rows = REG_DATA[cur] || [];
+    valsEl.innerHTML = rows.length ? rows.map(function(r){
+      return '<div class="reg-vrow"><span>▣ ' + vd2Esc(r[0]) + '</span><span class="ty">' + vd2Esc(r[1]) + '</span><span>' + vd2Esc(r[2]) + '</span></div>';
+    }).join('') : '<div style="padding:14px;color:#8c8c8c">这个项没有可显示的值。</div>';
+  }
+  treeEl.addEventListener('click', function(e){
+    var n = e.target.closest('[data-p]');
+    if(!n) return;
+    cur = n.dataset.p;
+    paint();
+  });
+  paint();
+}
+try{
+  APPS.regedit = { title:'注册表编辑器', icon:'settings', w:900, h:580, render:regHTML, setup:regSetup };
+}catch(e){}
+
+/* ==================== 关于 Windows ==================== */
+function showWinver(){
+  var old = document.getElementById('winverBox');
+  if(old && old.parentNode) old.parentNode.removeChild(old);
+  var el = document.createElement('div');
+  el.id = 'winverBox';
+  el.className = 'wv-mask';
+  el.innerHTML = '<div class="wvbox">' +
+    '<div class="wv-body"><div class="wv-logo">' +
+      '<svg width="40" height="40" viewBox="0 0 24 24"><g fill="#2f6fd0"><rect x="2" y="2" width="9" height="9"/><rect x="13" y="2" width="9" height="9"/><rect x="2" y="13" width="9" height="9"/><rect x="13" y="13" width="9" height="9"/></g></svg>' +
+    '</div><div><h3>关于 Windows</h3>' +
+      '<p>Microsoft Windows</p><p>版本 23H2（OS 内部版本 22631.4169）</p>' +
+      '<p class="small">© Microsoft Corporation。保留所有权利。</p>' +
+      '<p class="small">Windows 11 专业版</p>' +
+      '<p class="small">许可给：默白不是猫_批发麻袋</p>' +
+      '<p class="small">内存 16.0 GB · 处理器 Intel Core i5-12400F</p>' +
+    '</div></div><div class="wvbox-btns"><button data-x="1">确定</button></div></div>';
+  document.body.appendChild(el);
+  el.addEventListener('click', function(e){
+    if(e.target.dataset.x || e.target === el) el.parentNode.removeChild(el);
+  });
+}
+
+
 })();
 </script>
 <div id="powerVeil"><div class="pv-txt" style="display:none">正在关机…</div></div>
@@ -9670,6 +10371,131 @@ body.hz-low .safe-tag{text-shadow:none}
 .msc-tool:hover{background:#2e2e2e}
 .msc-tool b{display:block;font-size:12.5px}
 .msc-tool span{font-size:11px;color:#9a9a9a}
+
+/* ==================== 第二块显示屏 · 拼接 / 运行 ==================== */
+/* ---- 主机端：连接请求弹窗 ---- */
+.pj-mask{position:fixed;inset:0;z-index:240;background:rgba(0,0,0,.42);
+  display:flex;align-items:center;justify-content:center;backdrop-filter:blur(3px);animation:pjFade .16s ease}
+@keyframes pjFade{from{opacity:0}to{opacity:1}}
+.pj-dlg{width:min(432px,88vw);background:#2b2b2b;border:1px solid #454545;border-radius:10px;
+  box-shadow:0 24px 64px rgba(0,0,0,.55);overflow:hidden;color:#e8e8e8;animation:pjUp .2s cubic-bezier(.2,.8,.3,1)}
+@keyframes pjUp{from{transform:translateY(10px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+.pj-head{display:flex;align-items:center;gap:10px;padding:14px 16px 0}
+.pj-ico{width:36px;height:36px;border-radius:8px;background:linear-gradient(135deg,#2f6fff,#7b4dff);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-size:17px;flex:0 0 auto}
+.pj-title{font-size:13.5px;font-weight:600}
+.pj-sub{font-size:11.5px;color:#9d9d9d;margin-top:2px}
+.pj-body{padding:12px 16px 4px;font-size:12.5px;color:#cfcfcf;line-height:1.7}
+.pj-body b{color:#fff}
+.pj-dev{display:flex;align-items:center;gap:8px;background:#232323;border:1px solid #3a3a3a;
+  border-radius:7px;padding:9px 11px;margin:8px 0 4px}
+.pj-dev .dot{width:7px;height:7px;border-radius:50%;background:#57d38c;box-shadow:0 0 8px #57d38c}
+.pj-note{font-size:11px;color:#8f8f8f;padding:0 16px 12px;line-height:1.6}
+.pj-btns{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px 16px;background:#272727;border-top:1px solid #3a3a3a}
+.pj-btn{border:1px solid #4a4a4a;background:#333;color:#eaeaea;border-radius:6px;padding:7px 14px;
+  font:12.5px/1 "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+.pj-btn:hover{background:#3d3d3d}
+.pj-btn.ok{background:#0f6cbd;border-color:#0f6cbd;color:#fff}
+.pj-btn.ok:hover{background:#1a7fd4}
+.pj-btn.danger:hover{background:#5a2020;border-color:#a33}
+
+/* ---- 第二块屏 ---- */
+body.screen2 #desktop{background-size:200% 100%,200% 100%,200% 100%,200% 100%,200% 100%;
+  background-position:right center,right center,right center,right center,right center}
+body.screen2 #deskIcons{display:none!important}
+body.screen2 .desk-icons{display:none!important}
+body.screen2 #mobileTip{display:none!important}
+body.screen2::before{content:"";position:fixed;left:0;top:0;bottom:0;width:2px;z-index:190;
+  background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.03));pointer-events:none}
+.s2-badge{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:180;
+  display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;
+  background:rgba(22,22,26,.72);border:1px solid rgba(255,255,255,.14);color:#eee;
+  font:11.5px/1 "Segoe UI","Microsoft YaHei",sans-serif;backdrop-filter:blur(12px);
+  box-shadow:0 8px 26px rgba(0,0,0,.35);transition:opacity .6s,transform .6s}
+.s2-badge i{width:7px;height:7px;border-radius:50%;background:#4ce08a;box-shadow:0 0 8px #4ce08a}
+.s2-badge.dim{opacity:0;transform:translate(-50%,-8px);pointer-events:none}
+
+/* ---- 运行窗口 ---- */
+.runwin{position:fixed;z-index:230;width:462px;background:#f2f2f2;color:#1b1b1b;
+  border:1px solid #8b8b8b;border-radius:8px;box-shadow:0 20px 56px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.2);
+  font:12px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden;
+  animation:runIn .14s cubic-bezier(.2,.8,.3,1)}
+@keyframes runIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.run-bar{height:32px;display:flex;align-items:center;padding:0 4px 0 10px;background:#f2f2f2;
+  border-bottom:1px solid #e2e2e2;cursor:default;user-select:none}
+.run-bar .rt{font-size:12px;color:#2b2b2b;flex:1}
+.run-x{width:30px;height:26px;border:0;background:transparent;border-radius:4px;color:#444;
+  font-size:12px;cursor:pointer}
+.run-x:hover{background:#e81123;color:#fff}
+.run-body{padding:14px 16px 12px}
+.run-top{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
+.run-ico{flex:0 0 auto;width:34px;height:34px;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(180deg,#eaf3ff,#cfe2ff);border:1px solid #b9d3f5;border-radius:5px;
+  box-shadow:inset 0 1px 0 #fff}
+.run-top p{font-size:12px;line-height:1.55;color:#1f1f1f;margin-top:1px}
+.run-line{display:flex;align-items:center;gap:8px}
+.run-line label{font-size:12px;color:#1f1f1f;flex:0 0 auto}
+.run-combo{position:relative;flex:1;display:flex;height:26px;background:#fff;border:1px solid #7a7a7a;border-radius:3px}
+.run-combo:focus-within{border-color:#0f6cbd;box-shadow:0 0 0 1px #0f6cbd}
+.run-combo input{flex:1;border:0;background:transparent;outline:none;padding:0 6px;font:12px "Segoe UI","Microsoft YaHei",sans-serif;color:#111}
+.run-arrow{width:22px;border:0;border-left:1px solid #d0d0d0;background:#f7f7f7;color:#444;cursor:pointer;font-size:9px}
+.run-arrow:hover{background:#e9e9e9}
+.run-hist{position:absolute;left:-1px;right:-1px;top:27px;background:#fff;border:1px solid #7a7a7a;
+  border-top:0;border-radius:0 0 3px 3px;box-shadow:0 8px 18px rgba(0,0,0,.18);max-height:176px;overflow:auto;display:none;z-index:2}
+.run-hist.on{display:block}
+.run-hist div{padding:5px 8px;font-size:12px;color:#222;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.run-hist div:hover,.run-hist div.sel{background:#cde8ff}
+.run-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.run-btns button{min-width:76px;height:27px;padding:0 12px;border:1px solid #adadad;border-radius:4px;
+  background:#fbfbfb;color:#111;font:12px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+.run-btns button:hover{background:#f0f0f0;border-color:#8a8a8a}
+.run-btns button.primary{border-color:#0f6cbd;background:#0f6cbd;color:#fff}
+.run-btns button.primary:hover{background:#1a7fd4}
+.run-msg{position:fixed;z-index:235;width:382px;background:#f2f2f2;color:#1b1b1b;border:1px solid #8b8b8b;
+  border-radius:8px;box-shadow:0 18px 50px rgba(0,0,0,.4);font:12px "Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
+.run-msg .rm-body{padding:18px 18px 8px;display:flex;gap:12px;line-height:1.6}
+.run-msg .rm-ico{flex:0 0 auto;width:28px;height:28px;border-radius:50%;background:#d13438;color:#fff;
+  display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+.run-msg .rm-btns{display:flex;justify-content:flex-end;padding:10px 16px 14px}
+.run-msg button{min-width:76px;height:26px;border:1px solid #adadad;border-radius:4px;background:#fbfbfb;color:#111;cursor:pointer;font:12px "Segoe UI","Microsoft YaHei",sans-serif}
+
+/* ---- 注册表编辑器 ---- */
+.reg{height:100%;display:flex;flex-direction:column;background:#202020;color:#ddd;font-size:12px}
+.reg-menu{display:flex;gap:14px;padding:6px 10px;border-bottom:1px solid #333;color:#c9c9c9;font-size:11.5px}
+.reg-menu span{cursor:default;padding:2px 4px;border-radius:3px}
+.reg-menu span:hover{background:#333}
+.reg-path{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid #333;background:#262626;color:#cfcfcf;font-size:11.5px}
+.reg-path input{flex:1;background:#1a1a1a;border:1px solid #3c3c3c;color:#ddd;height:22px;padding:0 6px;font:11.5px Consolas,monospace;border-radius:3px}
+.reg-main{flex:1;display:flex;min-height:0}
+.reg-tree{width:250px;border-right:1px solid #333;overflow:auto;padding:4px 0;background:#242424}
+.reg-node{padding:4px 8px 4px 10px;display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}
+.reg-node:hover{background:#2e2e2e}
+.reg-node.sel{background:#0f6cbd;color:#fff}
+.reg-node .ar{width:12px;font-size:9px;color:#9a9a9a}
+.reg-node.sel .ar{color:#dbeaff}
+.reg-vals{flex:1;overflow:auto;background:#1f1f1f}
+.reg-vhead,.reg-vrow{display:grid;grid-template-columns:1.1fr 110px 1.6fr;gap:6px;padding:4px 10px;border-bottom:1px solid #2d2d2d}
+.reg-vhead{background:#2a2a2a;color:#bfbfbf;font-size:11px;position:sticky;top:0}
+.reg-vrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reg-vrow .ty{color:#9ecbff}
+.reg-status{padding:4px 10px;border-top:1px solid #333;font-size:11px;color:#9a9a9a}
+
+/* ---- 关于 Windows ---- */
+.wv-mask{position:fixed;inset:0;z-index:236;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+.wvbox{width:min(430px,88vw);background:#f3f3f3;color:#1b1b1b;border-radius:8px;overflow:hidden;
+  border:1px solid #999;box-shadow:0 24px 70px rgba(0,0,0,.45);font:12px "Segoe UI","Microsoft YaHei",sans-serif}
+.wv-body{padding:22px 22px 16px;display:flex;gap:16px}
+.wv-logo{width:64px;height:64px;border-radius:10px;background:linear-gradient(135deg,#e9f4ff,#cfe3ff);
+  display:flex;align-items:center;justify-content:center;border:1px solid #bcd6f2}
+.wvbox h3{font-size:15px;margin:0 0 6px;font-weight:600}
+.wvbox p{margin:3px 0;font-size:11.5px;color:#333;line-height:1.6}
+.wvbox .small{color:#666}
+.wvbox-btns{display:flex;justify-content:flex-end;padding:0 18px 16px}
+.wvbox-btns button{min-width:80px;height:27px;border:1px solid #adadad;border-radius:4px;background:#fbfbfb;color:#111;cursor:pointer;font:12px "Segoe UI","Microsoft YaHei",sans-serif}
+
+.dev-b .badge{display:inline-flex!important;width:auto!important}
+
+
 
 </style>
 </body>
