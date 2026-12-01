@@ -9420,6 +9420,10 @@ try{
 }catch(e){ if(!VD2_ID) VD2_ID = 'd' + Math.random().toString(36).slice(2, 10); }
 
 VD2_TAB = VD2_ID + 't' + Math.random().toString(36).slice(2, 7);
+function vd2Dual(on){
+  if(VD2_IS_S2) return;
+  document.body.classList.toggle('dual', !!on);
+}
 function vd2Esc(s){
   return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
     return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c];
@@ -9524,6 +9528,7 @@ function vd2Handle(d, src){
   if(d.type === 'winsim:hello'){
     if(d.tabId !== VD2_TAB && d.screen2 && !VD2_IS_S2){
       VD2_S2_TS = Date.now();
+      vd2Dual(true);
       if(!VD2_S2_SEEN){
         VD2_S2_SEEN = true;
         toast('第二块显示屏已连接 · 扩展桌面已拼接');
@@ -9568,6 +9573,7 @@ function vd2Handle(d, src){
   if(d.type === 'winsim:screen2'){
     if(!VD2_IS_S2){
       VD2_S2_TS = Date.now();
+      vd2Dual(true);
       if(!VD2_S2_SEEN){
         VD2_S2_SEEN = true;
         toast('第二块显示屏已连接 · 扩展桌面已拼接');
@@ -9685,6 +9691,9 @@ window.addEventListener('message', function(ev){ vd2Handle(ev.data, ev.source); 
 vd2Hello();
 setInterval(vd2Hello, 4000);
 if(VD2_IS_S2) vd2Screen2Boot();
+setInterval(function(){
+  if(!VD2_IS_S2 && VD2_S2_TS && Date.now() - VD2_S2_TS > 12000) vd2Dual(false);
+}, 3000);
 
 /* ==================== 运行窗口（Win+R） ==================== */
 var RUN_KEY = 'winsim.run.hist.v1';
@@ -9737,7 +9746,6 @@ var RUN_BROWSE = [
   ['cmd.exe', 'Windows 命令处理程序'],
   ['notepad.exe', '记事本'],
   ['calc.exe', '计算器'],
-  ['mspaint.exe', '画图'],
   ['taskmgr.exe', '任务管理器'],
   ['msconfig.exe', '系统配置'],
   ['regedit.exe', '注册表编辑器'],
@@ -10498,6 +10506,10 @@ body.screen2::before{content:"";position:fixed;left:0;top:0;bottom:0;width:2px;z
 .dev-b .badge{display:inline-flex!important;width:auto!important}
 
 
+
+/* 主屏与第二块屏各显示壁纸的一半，拼起来是一整张 */
+body.dual #desktop{background-size:200% 100%,200% 100%,200% 100%,200% 100%,200% 100%;
+  background-position:left center,left center,left center,left center,left center}
 
 </style>
 </body>
