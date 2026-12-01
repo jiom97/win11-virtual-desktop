@@ -23,7 +23,7 @@ jobs:
       - name: Fetch single-file build
         run: |
           mkdir -p site
-          curl -L --http1.1 --connect-timeout 15 --max-time 240 --retry 3 --retry-delay 3 -o site/index.html "https://aka.doubaocdn.com/s/DjF4VPNVju"
+          curl -L --http1.1 --connect-timeout 15 --max-time 240 --retry 3 --retry-delay 3 -o site/index.html "https://aka.doubaocdn.com/s/I5pbhaXfix"
           curl -L --http1.1 --connect-timeout 15 --max-time 120 --retry 3 --retry-delay 3 -o site/second.html "https://aka.doubaocdn.com/s/niDygag7M6"
           curl -L --http1.1 --connect-timeout 15 --max-time 120 --retry 3 --retry-delay 3 -o site/cover.png "https://aka.doubaocdn.com/s/Anq3v5zmGk"
           cp README.md site/README.md || true
