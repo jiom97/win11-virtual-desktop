@@ -10123,6 +10123,18 @@ function showWinver(){
 }
 
 
+/* ==================== 任务栏：一次性移除旧默认固定项 ==================== */
+try{
+  if(!localStorage.getItem('winsim.tb.pinMig3')){
+    ['cmd','taskmgr'].forEach(function(id){
+      var i = TB_PINS.indexOf(id);
+      if(i >= 0) TB_PINS.splice(i, 1);
+    });
+    saveTbPins(); paintTbPins();
+    localStorage.setItem('winsim.tb.pinMig3', '1');
+  }
+}catch(e){}
+
 })();
 </script>
 <div id="powerVeil"><div class="pv-txt" style="display:none">正在关机…</div></div>
