@@ -3925,7 +3925,7 @@ function photosSetup(win){
   });
 
   if(win.__file) open(win.__file);
-  else nameEl.textContent = '没有图片';
+  else { nameEl.textContent = '示例图片 · 风景.jpg'; setSrc(ART_A, { name:'示例图片 · 风景.jpg', meta:'1920 × 1080' }); }
 }
 
 /* --------- 演示文稿（PPT 基础功能） --------- */
@@ -5968,6 +5968,12 @@ function createWindow(id, opt){
   if(opt && opt.file) win.__file = opt.file;
   if(opt && opt.path) win.__path = opt.path;
   if(app.setup) app.setup(win);
+  if(opt && opt.state){
+    try{
+      if(opt.state.text){ var ta = win.querySelector('textarea'); if(ta) ta.value = opt.state.text; }
+      if(opt.state.input){ var ip = win.querySelector('input[type="text"], input:not([type])'); if(ip && !ip.value) ip.value = opt.state.input; }
+    }catch(e){}
+  }
   return win;
 }
 
@@ -5984,6 +5990,7 @@ function openApp(id, opt){
     focusWin(w);
     if(opt && opt.file && w.__applyFile) w.__applyFile(opt.file);
     if(opt && opt.path && w.__go) w.__go(opt.path);
+    if(opt && opt.state && opt.state.text){ var ta = w.querySelector('textarea'); if(ta) ta.value = opt.state.text; }
     return w;
   }
   return createWindow(id, opt);
@@ -9409,6 +9416,7 @@ var VD2_BC = null;
 var VD2_S2_TS = 0;
 var VD2_S2_SEEN = false;
 var VD2_TAB = '';
+var VD2_S2_TAB = '';
 var VD2_ASKING = false;
 
 try{
@@ -9477,18 +9485,18 @@ function vd2AskHost(from, src){
   mask.innerHTML = '' +
     '<div class="pj-dlg" role="dialog" aria-modal="true">' +
       '<div class="pj-head"><div class="pj-ico">🖥</div><div>' +
-        '<div class="pj-title">连接请求</div>' +
-        '<div class="pj-sub">有设备想实时查看并操作这台电脑</div>' +
+        '<div class="pj-title">扩展屏幕请求</div>' +
+        '<div class="pj-sub">有设备想成为这台电脑的无线副屏</div>' +
       '</div></div>' +
       '<div class="pj-body">' +
         '<div class="pj-dev"><span class="dot"></span><b>' + vd2Esc(from.name || '未知设备') + '</b></div>' +
-        '同意后，浏览器会请求共享当前标签页，请选择「此标签页」。对方看到的是实时画面，不是新开的标签页；点击画面可锁定鼠标操作，按 Esc 退出。' +
+        '同意后，这台电脑的桌面会向右扩展一块屏：主屏显示壁纸左半，副屏显示右半。不是镜像，也不是远程控制；把窗口拖到屏幕右边缘，它就会出现在副屏上，鼠标可以直接移过去操作。' +
       '</div>' +
       '<div class="pj-note">设备编号：' + vd2Esc(from.id || '—') + ' · 拒绝后可随时在下次请求里拉黑该设备</div>' +
       '<div class="pj-btns">' +
         '<button class="pj-btn danger" data-r="block">拉黑并拒绝</button>' +
         '<button class="pj-btn" data-r="no">拒绝</button>' +
-        '<button class="pj-btn ok" data-r="yes">允许连接</button>' +
+        '<button class="pj-btn ok" data-r="yes">允许扩展</button>' +
       '</div>' +
     '</div>';
   document.body.appendChild(mask);
@@ -9505,10 +9513,9 @@ function vd2AskHost(from, src){
     if(!b) return;
     var r = b.dataset.r;
     if(r === 'yes'){
-      vd2Reply({ from:from }, src, { accepted:true, mode:'stream', hostTab:VD2_TAB });
+      vd2Reply({ from:from }, src, { accepted:true, mode:'extend', hostUrl:VD2_HOST_URL, hostTab:VD2_TAB });
       done();
-      vd2StartStream(from.tabId || from.id, from.name || '设备');
-      toast('已允许「' + (from.name || '设备') + '」接入，正在请求共享当前标签页…');
+      toast('已允许「' + (from.name || '设备') + '」作为副屏，正在拼接扩展桌面…');
     }else if(r === 'no'){
       vd2Reply({ from:from }, src, { accepted:false });
       done();
@@ -9529,6 +9536,7 @@ function vd2Handle(d, src){
   if(d.type === 'winsim:hello'){
     if(d.tabId !== VD2_TAB && d.screen2 && !VD2_IS_S2){
       VD2_S2_TS = Date.now();
+      VD2_S2_TAB = d.tabId || '';
       vd2Dual(true);
       if(!VD2_S2_SEEN){
         VD2_S2_SEEN = true;
@@ -9574,6 +9582,7 @@ function vd2Handle(d, src){
   if(d.type === 'winsim:screen2'){
     if(!VD2_IS_S2){
       VD2_S2_TS = Date.now();
+      VD2_S2_TAB = d.tabId || '';
       vd2Dual(true);
       if(!VD2_S2_SEEN){
         VD2_S2_SEEN = true;
@@ -9583,31 +9592,74 @@ function vd2Handle(d, src){
     return;
   }
 
+  if(d.type === 'winsim:screen2bye'){
+    if(!VD2_IS_S2 && (!VD2_S2_TAB || !d.tabId || d.tabId === VD2_S2_TAB)){
+      VD2_S2_TS = 0;
+      VD2_S2_TAB = '';
+      VD2_S2_SEEN = false;
+      vd2Dual(false);
+      toast('副屏已断开 · 桌面已恢复为单屏');
+    }
+    return;
+  }
+
   if(d.type === 'winsim:move'){
+    window.__vd2LastMove = d;
     if(VD2_IS_S2 && d.to === 'screen2'){
-      try{ openApp(d.app); }catch(e){}
+      var nw = null;
+      try{ nw = openApp(d.app, d.state || {}); }catch(e){}
+      if(nw && d.state){
+        try{
+          if(d.state.text){ var nta = nw.querySelector('textarea'); if(nta) nta.value = d.state.text; }
+          if(d.state.file && nw.__applyFile) nw.__applyFile(d.state.file);
+        }catch(e){}
+      }
+      if(nw) setTimeout(function(){ nw.style.left = '6px'; nw.style.top = '48px'; }, 0);
       toast('已接收窗口：' + (d.title || d.app));
     }else if(!VD2_IS_S2 && d.to === 'host'){
-      try{ openApp(d.app); }catch(e){}
+      var nw2 = null;
+      try{ nw2 = openApp(d.app, d.state || {}); }catch(e){}
+      if(nw2 && d.state){
+        try{
+          if(d.state.text){ var hta = nw2.querySelector('textarea'); if(hta) hta.value = d.state.text; }
+          if(d.state.file && nw2.__applyFile) nw2.__applyFile(d.state.file);
+        }catch(e){}
+      }
+      if(nw2) setTimeout(function(){ nw2.style.left = Math.max(6, deskW() - nw2.offsetWidth - 40) + 'px'; nw2.style.top = '48px'; }, 0);
       toast('窗口已移回主屏：' + (d.title || d.app));
     }
     return;
   }
 }
 
+function vd2CaptureState(id){
+  var st = {};
+  var w = openWins[id];
+  if(!w) return st;
+  if(w.__file) st.file = w.__file;
+  if(w.__path) st.path = w.__path;
+  var ta = w.querySelector('textarea');
+  if(ta) st.text = ta.value;
+  var inp = w.querySelector('input[type="text"], input:not([type])');
+  if(inp && inp.value && !st.text) st.input = inp.value;
+  return st;
+}
+
 function vd2MoveTo(target, id){
   if(!APPS[id]) return;
   var t = APPS[id].title;
+  var st = vd2CaptureState(id);
+  window.__vd2LastMoveState = st;
   if(target === 'screen2' && !VD2_IS_S2){
     if(!VD2_S2_TS || Date.now() - VD2_S2_TS > 12000){
       toast('第二块显示屏未连接，请先在 设置 › 系统 › 屏幕 › 链接显示屏 里连接');
       return;
     }
-    vd2Say({ type:'winsim:move', to:'screen2', app:id, title:t });
+    vd2Say({ type:'winsim:move', to:'screen2', app:id, title:t, state:st });
     if(openWins[id]) closeAppWin(id);
     toast('已移到第二块显示屏：' + t);
   }else if(target === 'host' && VD2_IS_S2){
-    vd2Say({ type:'winsim:move', to:'host', app:id, title:t });
+    vd2Say({ type:'winsim:move', to:'host', app:id, title:t, state:st });
     if(openWins[id]) closeAppWin(id);
     toast('已移回主显示屏：' + t);
   }
@@ -9634,6 +9686,9 @@ function vd2Screen2Boot(){
   setInterval(function(){
     vd2Say({ type:'winsim:screen2', deviceId:VD2_ID, tabId:VD2_TAB, ts:Date.now() });
   }, 2500);
+  window.addEventListener('pagehide', function(){
+    vd2Say({ type:'winsim:screen2bye', deviceId:VD2_ID, tabId:VD2_TAB, ts:Date.now() });
+  });
 }
 
 /* 任务栏右键：把窗口送到另一块屏 */
@@ -9647,8 +9702,6 @@ document.addEventListener('contextmenu', function(e){
   var items = [['打开 ' + app.title, function(){ openApp(id); }]];
   if(VD2_IS_S2){
     items.push(['移回主显示屏', function(){ vd2MoveTo('host', id); }]);
-  }else if(VD2_STREAM){
-    items.push(['实时传输中 · 直接在第二块屏操作', function(){}]);
   }else{
     var on = VD2_S2_TS && Date.now() - VD2_S2_TS < 12000;
     items.push([on ? '移到第二块显示屏' : '第二块显示屏未连接', function(){ vd2MoveTo('screen2', id); }]);
@@ -9663,11 +9716,12 @@ document.addEventListener('contextmenu', function(e){
 }, true);
 
 /* 按住标题栏把窗口拖出屏幕边缘 = 移到另一块屏 */
-var vd2ByBar = false;
+var vd2ByBar = false, vd2BarX0 = 0;
 document.addEventListener('pointerdown', function(e){
   vd2ByBar = !!(e.target.closest && e.target.closest('.win-title') && !e.target.closest('.ctl'));
+  if(vd2ByBar) vd2BarX0 = e.clientX;
 }, true);
-window.addEventListener('pointerup', function(){
+window.addEventListener('pointerup', function(e){
   var byBar = vd2ByBar;
   vd2ByBar = false;
   if(!byBar) return;
@@ -9675,12 +9729,13 @@ window.addEventListener('pointerup', function(){
   if(!w) return;
   var id = w.dataset.app;
   var left = parseFloat(w.style.left) || 0;
+  var dx = (e && typeof e.clientX === 'number') ? (e.clientX - vd2BarX0) : 0;
   if(!VD2_IS_S2){
-    if(VD2_S2_TS && Date.now() - VD2_S2_TS < 12000 && left > deskW() - 140){
+    if(VD2_S2_TS && Date.now() - VD2_S2_TS < 12000 && dx > 80 && left + w.offsetWidth > deskW() - 40){
       setTimeout(function(){ vd2MoveTo('screen2', id); }, 0);
     }
   }else{
-    if(left < -w.offsetWidth + 140){
+    if(dx < -80 && left < 40){
       setTimeout(function(){ vd2MoveTo('host', id); }, 0);
     }
   }
@@ -9996,7 +10051,7 @@ try{
       '<div class="set-sec">链接显示屏</div>' +
       '<div class="set-card">' +
         '<div class="set-row" data-go="linkscreen"><span class="ri">' + gi('i_projection', 18) + '</span>' +
-          '<div class="rt"><b>链接显示屏</b><span>' + (VD2_STREAM ? '已连接 · 正在实时传输主屏画面' : (on ? '已连接 · 两块屏幕已拼成一个桌面' : '搜索可连接的设备，实时传输并操作主屏')) + '</span></div><span class="chev">›</span></div>' +
+          '<div class="rt"><b>链接显示屏</b><span>' + (on ? '已连接 · 副屏正在作为扩展桌面' : '搜索可连接的设备，把桌面扩展到第二块屏') + '</span></div><span class="chev">›</span></div>' +
       '</div>' +
       '<div class="set-sec">呈现模式</div>' +
       '<div class="set-card">' +
@@ -10297,6 +10352,10 @@ function vd2RemoteInput(d){
 }
 window.__vd2LastInput = function(){ return VD2_LAST_INPUT; };
 window.__vd2Fake = function(tabId, name){ vd2StartStream(tabId, name); };
+window.__vd2MoveTo = function(target, id){ vd2MoveTo(target, id); };
+window.__vd2CaptureState = function(id){ return vd2CaptureState(id); };
+window.__vd2LastMoveState = null;
+window.__vd2State = function(){ return { s2:!!(VD2_S2_TS && Date.now() - VD2_S2_TS < 12000), s2tab:VD2_S2_TAB, dual:document.body.classList.contains('dual'), stream:!!VD2_STREAM, isS2:VD2_IS_S2 }; };
 
 /* 接管新的实时传输消息 */
 var __vd2BaseHandle = vd2Handle;
