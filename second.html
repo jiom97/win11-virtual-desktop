@@ -102,6 +102,38 @@ body{
 .spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.25);border-top-color:#8fc0ff;border-radius:50%;
   animation:sp .8s linear infinite;display:inline-block;vertical-align:-3px;margin-right:8px}
 @keyframes sp{to{transform:rotate(360deg)}}
+
+/* ==================== 实时画面查看器 ==================== */
+.v2view{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;background:#000}
+.v2view.on{display:flex}
+.v2stage{position:relative;flex:1;overflow:hidden;background:#000;cursor:crosshair;touch-action:none}
+.v2stage.locked{cursor:none}
+.v2stage video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.v2cur{position:absolute;width:20px;height:26px;pointer-events:none;z-index:6;display:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.85))}
+.v2cur.on{display:block}
+.v2hint{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:7;padding:8px 14px;border-radius:999px;
+  background:rgba(8,12,24,.72);border:1px solid rgba(255,255,255,.14);color:#dfe7f5;font-size:12px;white-space:nowrap;
+  backdrop-filter:blur(6px);transition:opacity .5s}
+.v2hint.hide{opacity:0}
+.v2bar{flex:0 0 auto;height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;background:#0d1322;
+  border-top:1px solid rgba(255,255,255,.10);color:#dfe7f5;font-size:12.5px}
+.v2bar .live{display:inline-flex;align-items:center;gap:6px;color:#ffb4b4}
+.v2bar .live i{width:8px;height:8px;border-radius:50%;background:#ff4d4d;box-shadow:0 0 8px #ff4d4d;animation:bp 1.2s infinite}
+.v2bar b{font-size:13px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v2bar .st{color:#8fa0bd;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v2bar .sp{flex:1}
+.v2bar button{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#e6edf9;border-radius:7px;
+  padding:7px 12px;font:12px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+.v2bar button:hover{background:rgba(255,255,255,.14)}
+.v2bar button.primary{background:#1a5fd0;border-color:#2f6fff}
+.v2err{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;
+  background:rgba(5,8,18,.92);color:#dbe5f5;text-align:center;padding:24px;z-index:8}
+.v2err.on{display:flex}
+.v2err h3{font-size:16px}
+.v2err p{font-size:12.5px;color:#98a5bd;line-height:1.8;max-width:440px}
+.v2err button{border:1px solid #2f6fff;background:#1a5fd0;color:#fff;border-radius:8px;padding:9px 16px;
+  font:12.5px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+
 @media (max-width:720px){
   .hero{flex-direction:column;align-items:flex-start}
   .hero .mon{display:none}
@@ -124,7 +156,7 @@ body{
     </div>
     <div>
       <h1>链接显示屏</h1>
-      <p>把两块屏幕拼成一个桌面，而不是遥控另一块屏</p>
+      <p>实时传输主屏画面，用虚拟鼠标直接操作</p>
     </div>
     <div class="pill scan" id="pill"><i></i><span id="pillTxt">正在搜索设备…</span></div>
   </div>
@@ -132,8 +164,8 @@ body{
   <div class="hero">
     <div class="mon"><i></i></div>
     <div>
-      <h2>扩展桌面 · 两块屏真正拼在一起</h2>
-      <p>对方同意后，这块屏会成为主屏的右半边：桌面、任务栏都在，窗口可以从主屏拖过来，也能在任务栏右键“移到第二块显示屏”。对方随时可以拒绝，或把你拉进黑名单。</p>
+      <h2>实时画面 · 不是新开一个标签页</h2>
+      <p>对方同意后，会实时共享主屏画面。点击画面锁定鼠标，就能直接用虚拟鼠标操作主屏；按 Esc 取消锁定。对方随时可以拒绝，或把你拉进黑名单。</p>
     </div>
   </div>
 
@@ -150,11 +182,35 @@ body{
 
   <div class="tips">
     <div class="tip"><b>① 先发请求</b><span>点“请求连接”后，主屏会弹出确认框，不会直接连上。</span></div>
-    <div class="tip"><b>② 对方说了算</b><span>主屏可以拒绝，也可以拉黑这台设备；被拉黑后不能再申请。</span></div>
-    <div class="tip"><b>③ 拼成一块桌面</b><span>连接成功后窗口能拖到第二块屏，任务栏右键也能发送窗口。</span></div>
+    <div class="tip"><b>② 对方选择共享</b><span>主屏同意后，要在浏览器弹窗里选择「此标签页」；可以拒绝或拉黑。</span></div>
+    <div class="tip"><b>③ 锁定鼠标操作</b><span>点击画面锁定鼠标，移动/点击直接作用在主屏；按 Esc 退出锁定。</span></div>
   </div>
 
-  <div class="foot" id="foot">提示：同一浏览器里打开的虚拟桌面会被自动发现，并作为可连接设备出现在这里。浏览器不允许网页直接扫描局域网里的其它电脑，跨设备拼接需要服务端中转。</div>
+  <div class="foot" id="foot">提示：同一浏览器里打开的虚拟桌面会被自动发现。浏览器不允许网页直接扫描局域网里的其它电脑；跨设备实时传输需要服务端中转。</div>
+</div>
+
+
+<div class="v2view" id="v2view">
+  <div class="v2stage" id="v2stage">
+    <video id="v2video" muted autoplay playsinline></video>
+    <svg class="v2cur" id="v2cur" viewBox="0 0 24 28" aria-hidden="true">
+      <path d="M2 2 L2 23 L8.5 16.5 L12.5 26 L16.5 24.5 L12.6 15.5 L21 15.5 Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/>
+    </svg>
+    <div class="v2hint" id="v2hint">正在接收主屏画面…</div>
+    <div class="v2err" id="v2err">
+      <h3 id="v2errT">连接中断</h3>
+      <p id="v2errP"></p>
+      <button id="v2errB">返回设备列表</button>
+    </div>
+  </div>
+  <div class="v2bar">
+    <span class="live"><i></i>实时传输</span>
+    <b id="v2name">主屏</b>
+    <span class="st" id="v2stat">正在建立画面…</span>
+    <span class="sp"></span>
+    <button id="v2lock">锁定鼠标</button>
+    <button id="v2exit">断开</button>
+  </div>
 </div>
 
 <div class="mask" id="mask">
@@ -183,6 +239,11 @@ body{
   var bc = null;
   var pending = null;
   var timer = null;
+  var view=null, stage=null, video=null, cur=null, hint=null, v2name=null, v2stat=null, v2err=null, v2errT=null, v2errP=null;
+  var pc=null, streamHostTab='', streamReady=false, streamTimer=null, iceQ=[];
+  var vx=0, vy=0, hostW=0, hostH=0, scale=1, offX=0, offY=0, locked=false, down=false, lastMove=0;
+  view=$('v2view'); stage=$('v2stage'); video=$('v2video'); cur=$('v2cur'); hint=$('v2hint');
+  v2name=$('v2name'); v2stat=$('v2stat'); v2err=$('v2err'); v2errT=$('v2errT'); v2errP=$('v2errP');
 
   function esc(s){
     return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
@@ -250,7 +311,7 @@ body{
 
   function waiting(host){
     openMask('<div class="dlg-h"><div class="dlg-ic"><span class="spin"></span></div>' +
-      '<div><h3>正在等待对方确认</h3><p>连接请求已发给 <span class="name">' + esc(host.name) + '</span>。<br>请在主屏上点“允许连接”，两块屏才会拼起来。</p></div></div>' +
+      '<div><h3>正在等待对方确认</h3><p>连接请求已发给 <span class="name">' + esc(host.name) + '</span>。<br>请在主屏上点“允许连接”，然后在共享窗口里选择「此标签页」。</p></div></div>' +
       '<div class="dlg-b"><button data-cancel="1">取消请求</button></div>');
     timer = setTimeout(function(){
       if(!pending) return;
@@ -280,16 +341,196 @@ body{
     waiting(host);
   }
 
+
+  /* ==================== 实时画面 + 虚拟鼠标 ==================== */
+  function clamp(n,a,b){ return n<a?a:(n>b?b:n); }
+  function drawCur(){
+    if(!streamReady || !hostW || !hostH){ if(cur) cur.classList.remove('on'); return; }
+    cur.classList.add('on');
+    cur.style.left=(offX + vx*scale)+'px';
+    cur.style.top=(offY + vy*scale)+'px';
+  }
+  function recalc(){
+    if(!video) return;
+    var ow=hostW, oh=hostH;
+    hostW=video.videoWidth||1280; hostH=video.videoHeight||720;
+    var sw=stage.clientWidth, sh=stage.clientHeight;
+    scale=Math.min(sw/hostW, sh/hostH)||1;
+    offX=(sw-hostW*scale)/2; offY=(sh-hostH*scale)/2;
+    if(ow && oh && (ow!==hostW || oh!==hostH)){ vx=vx*hostW/ow; vy=vy*hostH/oh; }
+    else if(!vx && !vy){ vx=hostW/2; vy=hostH/2; }
+    vx=clamp(vx,0,hostW-1); vy=clamp(vy,0,hostH-1);
+    drawCur();
+  }
+  function sendInput(t, extra){
+    if(!streamReady || !streamHostTab) return;
+    var m={type:'winsim:input', to:streamHostTab, fromTab:MY_TAB, t:t, x:vx/hostW, y:vy/hostH, buttons:down?1:0, button:0};
+    if(extra) for(var k in extra) m[k]=extra[k];
+    say(m);
+  }
+  function sendMove(){
+    var now=Date.now();
+    if(now-lastMove<33) return;
+    lastMove=now;
+    sendInput('move');
+  }
+  function streamError(title,text){
+    streamReady=false;
+    if(v2stat) v2stat.textContent='未连接';
+    if(v2errT) v2errT.textContent=title;
+    if(v2errP) v2errP.textContent=text;
+    if(v2err) v2err.classList.add('on');
+    if(cur) cur.classList.remove('on');
+  }
+  function connectPC(hostTab){
+    streamHostTab=hostTab;
+    try{ pc=new RTCPeerConnection({iceServers:[]}); }
+    catch(e){ streamError('无法建立画面','这个浏览器不支持实时视频传输。'); return; }
+    pc.onicecandidate=function(e){
+      if(e.candidate) say({type:'winsim:rtc', to:streamHostTab, fromTab:MY_TAB, kind:'ice', candidate:(e.candidate && e.candidate.toJSON) ? e.candidate.toJSON() : e.candidate});
+    };
+    pc.ontrack=function(e){
+      var st=(e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+      video.srcObject=st;
+      try{ video.play(); }catch(err){}
+      streamReady=true;
+      if(streamTimer){ clearTimeout(streamTimer); streamTimer=null; }
+      v2stat.textContent='实时画面 · 已连接';
+      hint.textContent='点击画面锁定鼠标 · 移动控制主屏 · 按 Esc 退出';
+      hint.classList.remove('hide');
+      recalc();
+      setTimeout(function(){ if(!locked) hint.classList.add('hide'); }, 4200);
+    };
+    pc.onconnectionstatechange=function(){
+      if(pc && (pc.connectionState==='failed' || pc.connectionState==='disconnected') && streamReady){
+        streamError('实时传输已断开','主屏停止了共享，或者连接中断。可以返回列表重新请求。');
+      }
+    };
+  }
+  function showView(host){
+    closeMask();
+    if(pc){ try{ pc.close(); }catch(e){} pc=null; }
+    view.classList.add('on');
+    document.body.style.overflow='hidden';
+    v2name.textContent=host.name || '主屏';
+    v2stat.textContent='正在建立画面…';
+    hint.textContent='正在接收主屏画面…';
+    hint.classList.remove('hide');
+    v2err.classList.remove('on');
+    streamReady=false;
+    connectPC(host.tabId || host.id);
+    if(streamTimer) clearTimeout(streamTimer);
+    streamTimer=setTimeout(function(){
+      if(!streamReady) streamError('没有收到画面','主屏可能取消了共享，或浏览器拦截了画面。请返回列表重新请求。');
+    }, 30000);
+  }
+  function exitView(bye){
+    if(bye && streamHostTab) say({type:'winsim:streambye', to:streamHostTab, fromTab:MY_TAB});
+    if(document.pointerLockElement) document.exitPointerLock();
+    if(video.srcObject){ try{ video.srcObject.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} video.srcObject=null; }
+    if(pc){ try{ pc.close(); }catch(e){} pc=null; }
+    streamReady=false; streamHostTab='';
+    view.classList.remove('on');
+    document.body.style.overflow='';
+    v2err.classList.remove('on');
+    hint.classList.remove('hide');
+    setPill('已断开 · 可重新选择设备', false);
+  }
+  function handleRTC(d){
+    if(d.kind==='offer'){
+      if(!pc) connectPC(d.fromTab || streamHostTab);
+      pc.setRemoteDescription({type:'offer', sdp:d.sdp}).then(function(){
+        iceQ.forEach(function(c){ pc.addIceCandidate(c).catch(function(){}); });
+        iceQ=[];
+        return pc.createAnswer();
+      }).then(function(a){ return pc.setLocalDescription(a); }).then(function(){
+        say({type:'winsim:rtc', to:d.fromTab || streamHostTab, fromTab:MY_TAB, kind:'answer', sdp:pc.localDescription.sdp});
+      }).catch(function(){ streamError('画面协商失败','浏览器没能建立实时视频通道，请返回列表重试。'); });
+    }else if(d.kind==='ice' && d.candidate){
+      if(pc && pc.remoteDescription && pc.remoteDescription.type) pc.addIceCandidate(d.candidate).catch(function(){});
+      else iceQ.push(d.candidate);
+    }
+  }
+
+  stage.addEventListener('mousedown', function(e){
+    if(!streamReady) return;
+    if(!locked){ try{ stage.requestPointerLock(); }catch(err){} e.preventDefault(); return; }
+    if(e.button===2){ e.preventDefault(); sendInput('rclick',{button:2,buttons:2}); return; }
+    down=true;
+    sendInput('down',{button:e.button,buttons:1});
+    e.preventDefault();
+  });
+  stage.addEventListener('mouseup', function(e){
+    if(!locked || !down) return;
+    down=false;
+    sendInput('up',{button:e.button,buttons:0});
+    e.preventDefault();
+  });
+  stage.addEventListener('mousemove', function(e){
+    if(!streamReady) return;
+    if(locked){
+      vx=clamp(vx + e.movementX/scale, 0, hostW-1);
+      vy=clamp(vy + e.movementY/scale, 0, hostH-1);
+      drawCur(); sendMove();
+    }else{
+      var r=stage.getBoundingClientRect();
+      var x=(e.clientX-r.left-offX)/scale, y=(e.clientY-r.top-offY)/scale;
+      if(x>=0 && x<=hostW && y>=0 && y<=hostH){ vx=x; vy=y; drawCur(); }
+    }
+  });
+  stage.addEventListener('contextmenu', function(e){ if(locked) e.preventDefault(); });
+  stage.addEventListener('wheel', function(e){ if(locked){ e.preventDefault(); sendInput('wheel',{dy:e.deltaY}); } }, {passive:false});
+  stage.addEventListener('click', function(e){ e.preventDefault(); });
+  document.addEventListener('pointerlockchange', function(){
+    locked = document.pointerLockElement === stage;
+    stage.classList.toggle('locked', locked);
+    $('v2lock').textContent = locked ? '按 Esc 退出' : '锁定鼠标';
+    if(locked){
+      hint.textContent='鼠标已锁定 · 移动控制主屏 · 按 Esc 退出';
+      hint.classList.remove('hide');
+      setTimeout(function(){ if(locked) hint.classList.add('hide'); }, 3500);
+    }else{
+      if(down){ down=false; sendInput('up',{button:0,buttons:0}); }
+      hint.textContent='已退出锁定 · 点击画面重新锁定';
+      hint.classList.remove('hide');
+      setTimeout(function(){ if(!locked) hint.classList.add('hide'); }, 3000);
+    }
+  });
+  document.addEventListener('pointerlockerror', function(){
+    if(streamReady){ hint.textContent='浏览器拒绝锁定鼠标，请再点一次画面'; hint.classList.remove('hide'); }
+  });
+  $('v2lock').addEventListener('click', function(){
+    if(locked) document.exitPointerLock();
+    else if(streamReady){ try{ stage.requestPointerLock(); }catch(err){} }
+  });
+  $('v2exit').addEventListener('click', function(){ exitView(true); });
+  $('v2errB').addEventListener('click', function(){ exitView(true); });
+  window.addEventListener('resize', recalc);
+  video.addEventListener('loadedmetadata', recalc);
+  window.addEventListener('pagehide', function(){
+    if(streamHostTab) say({type:'winsim:streambye', to:streamHostTab, fromTab:MY_TAB});
+  });
+
   try{
     bc = new BroadcastChannel('winsim.desktop.v1');
     bc.onmessage = function(ev){
       var d = ev.data || {};
       if(d.type === 'winsim:hello'){ addHost(d); return; }
+      if(d.type === 'winsim:rtc' && d.to === MY_TAB){ handleRTC(d); return; }
+      if(d.type === 'winsim:streamerr' && d.to === MY_TAB){
+        if(view && view.classList.contains('on')) streamError('主屏没有共享画面','主屏取消了共享，或浏览器拒绝了录屏权限。请返回列表重新请求。');
+        return;
+      }
+      if(d.type === 'winsim:streamend' && d.to === MY_TAB){
+        streamError('主屏已停止共享','实时传输已经结束。可以返回设备列表重新连接。');
+        return;
+      }
       if(d.type === 'winsim:reply' && d.to === MY_TAB && pending){
         var p = pending;
         if(d.accepted){
           pending = null;
-          result(true, '对方已同意连接', '两块屏幕正在拼成一个桌面，马上切换到第二块屏。', { url:d.hostUrl || p.host.url, name:p.host.name });
+          if(timer){ clearTimeout(timer); timer = null; }
+          showView({ name:p.host.name, tabId:d.hostTab || p.host.tabId || p.host.id });
         }else if(d.blacklisted){
           pending = null;
           try{
@@ -328,6 +569,11 @@ body{
     if(e.target.closest('[data-ok]')){ /* handled by onclick */ }
   });
 
+  window.__v2 = {
+    state:function(){ return { ready:streamReady, hostW:hostW, hostH:hostH, locked:locked, vx:vx, vy:vy, view:view.classList.contains('on'), pc:pc?pc.connectionState:'', ice:pc&&pc.iceConnectionState?pc.iceConnectionState:'', stream:!!video.srcObject, tag:streamHostTab }; },
+    send:function(nx,ny,t){ if(!streamReady) return false; vx=clamp(nx*hostW,0,hostW-1); vy=clamp(ny*hostH,0,hostH-1); drawCur(); sendInput(t||'move'); return true; }
+  };
+
   scan();
   setInterval(function(){
     if(!pending) say({ type:'winsim:who' });
@@ -343,6 +589,7 @@ body{
 </script>
 </body>
 </html>
+
 
 
 
