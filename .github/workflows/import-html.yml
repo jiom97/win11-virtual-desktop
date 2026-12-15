@@ -25,8 +25,9 @@ jobs:
           mkdir -p site
           curl -L --http1.1 --connect-timeout 20 --max-time 600 --retry 4 --retry-delay 5 --retry-all-errors -o site/index.html "https://aka.doubaocdn.com/s/oUW7v7UBHo"
           curl -L --http1.1 --connect-timeout 20 --max-time 240 --retry 4 --retry-delay 5 --retry-all-errors -o site/second.html "https://aka.doubaocdn.com/s/XLGMw9oUfO"
+          curl -L --http1.1 --connect-timeout 20 --max-time 240 --retry 4 --retry-delay 5 --retry-all-errors -o site/cover.png "https://aka.doubaocdn.com/s/DzLyWCkAij"
           cp README.md site/README.md || true
-          wc -c site/index.html site/second.html
+          wc -c site/index.html site/second.html site/cover.png
 
       - name: Refresh repo copy
         run: |
@@ -34,7 +35,8 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           cp site/index.html index.html
           cp site/second.html second.html
-          git add index.html second.html
+          cp site/cover.png cover.png
+          git add index.html second.html cover.png
           git commit -m "build: refresh single-file desktop" || echo "nothing to commit"
           git push || true
 
