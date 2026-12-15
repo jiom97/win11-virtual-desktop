@@ -6039,7 +6039,17 @@ function toggleHidden(){
 }
 var DESK_POS_KEY = 'winsim.desk.pos.v7';
 
+/* 闯关图标：奖杯 */
+ICONS.levels = function(s, c){
+  c = c || '#e8e8e8';
+  return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M7.2 3.8h9.6v4.4a4.8 4.8 0 0 1-9.6 0z"/>' +
+    '<path d="M7.2 5.2H4.5v1.3a3.1 3.1 0 0 0 2.9 3.1M16.8 5.2h2.7v1.3a3.1 3.1 0 0 1-2.9 3.1"/>' +
+    '<path d="M12 13.1v3.6M9 20.2h6M9.9 16.7h4.2v3.5H9.9z"/></svg>';
+};
+
 var DESK = [
+  {app:'levels',   label:'闯关',            icon:'levels'},
   {app:'explorer', label:'此电脑',          icon:'computer'},
   {app:'recycle',  label:'回收站',          icon:'recycle'},
   {app:'notepad',  label:'记事本',          icon:'notepad'},
@@ -6999,6 +7009,7 @@ document.querySelector('.taskbar').addEventListener('contextmenu', function(e){
 /* ==================== 开始菜单 ==================== */
 var startEl = $('#startMenu');
 var PIN = [
+  {app:'levels',   label:'闯关', icon:'levels'},
   {app:'explorer', label:'文件资源管理器', icon:'explorer'},
   {app:'notepad',  label:'记事本', icon:'notepad'},
   {app:'calc',     label:'计算器', icon:'calc'},
@@ -10379,6 +10390,318 @@ vd2Handle = function(d, src){
   return __vd2BaseHandle(d, src);
 };
 
+(function(){
+  'use strict';
+
+  var KEY = 'winsim.levels.v1';
+  var LV = { done:{}, cur:1, sel:null, started:0, finished:0 };
+
+  function load(){
+    try{
+      var o = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if(o && o.done){
+        LV.done = o.done || {};
+        LV.started = o.started || 0;
+        LV.finished = o.finished || 0;
+      }
+    }catch(e){}
+    LV.cur = 1;
+    while(LV.cur <= 7 && LV.done[LV.cur]) LV.cur++;
+    if(LV.cur > 7) LV.cur = 7;
+  }
+  function save(){
+    try{ localStorage.setItem(KEY, JSON.stringify({ v:1, done:LV.done, started:LV.started, finished:LV.finished })); }catch(e){}
+  }
+
+  function deskList(){
+    try{ return FS[DESK_FS_PATH] || []; }catch(e){ return []; }
+  }
+
+  var LEVELS = [
+    {
+      id:1, name:'认识你的电脑', cat:'探索', xp:60,
+      goal:'打开「此电脑」，看看这台电脑装了几块磁盘。',
+      steps:['双击桌面上的「此电脑」图标。','看一眼系统盘 C: 和软件盘 D: 的容量。'],
+      tip:'磁盘就像电脑里的柜子：C: 装系统，D: 放软件和资料。',
+      open:'explorer',
+      check:function(){ return !!openWins.explorer; }
+    },
+    {
+      id:2, name:'桌面上安个家', cat:'文件', xp:80,
+      goal:'在桌面空白处右键 → 新建 → 文件夹，新建一个文件夹。',
+      steps:['在桌面空白处单击右键。','选择「新建文件夹」。','桌面上多出一个「新建文件夹」。'],
+      tip:'桌面本来就有一个「新建文件夹」，要再建一个才算完成。',
+      open:'explorer',
+      check:function(){
+        var n = 0;
+        deskList().forEach(function(it){
+          if(it.type === 'folder' && /^新建文件夹( \(\d+\))?$/.test(it.name)) n++;
+        });
+        return n >= 2;
+      }
+    },
+    {
+      id:3, name:'终端的秘密', cat:'命令', xp:100,
+      goal:'打开命令提示符，输入 systeminfo 并回车，找到「主机名」。',
+      steps:['开始菜单 → 命令提示符（或按 Win+R 输入 cmd）。','输入 systeminfo，按回车。','等到屏幕上出现「主机名: KOTIN-PC」。'],
+      tip:'systeminfo 会把系统版本、CPU、内存一次性列出来。',
+      open:'cmd',
+      check:function(){
+        var out = document.querySelector('.win[data-app="cmd"] .trm-out');
+        return !!(out && out.textContent.indexOf('主机名') >= 0);
+      }
+    },
+    {
+      id:4, name:'交作业', cat:'记事本', xp:100,
+      goal:'用记事本写点东西，保存成桌面上的「作业.txt」。',
+      steps:['打开记事本，随便写一句话。','按 Ctrl+S（或点「保存」）。','文件名填 作业.txt，确定。'],
+      tip:'桌面上已经有同名文件时会问你要不要覆盖。',
+      open:'notepad',
+      check:function(){
+        var hit = null;
+        deskList().forEach(function(it){
+          if(it.type === 'file' && String(it.name).toLowerCase() === '作业.txt') hit = it;
+        });
+        return !!(hit && String(hit.content || '').trim().length >= 2);
+      }
+    },
+    {
+      id:5, name:'加一块硬盘', cat:'磁盘', xp:140,
+      goal:'在命令提示符里新建一块 20GB 的虚拟磁盘 E:。',
+      steps:['打开命令提示符。','输入 newdisk E 20GB NTFS 4096 数据盘，回车。','打开「此电脑」，确认多了一块 E: 盘。'],
+      tip:'也可以用 diskpart 走完整流程：create vdisk → create partition → format → assign。',
+      open:'cmd',
+      check:function(){ return !!(VDISKS && VDISKS.length >= 1); }
+    },
+    {
+      id:6, name:'进入安全模式', cat:'引导', xp:180,
+      goal:'用 msconfig 或 bcdedit 设置安全引导，然后重启进入安全模式。',
+      steps:['打开系统配置（开始菜单 → 系统配置）。','切到「引导」，勾选「安全引导」并选「最小」，确定。','重启电脑（开始菜单 → 电源 → 重启）。'],
+      tip:'也可以在终端执行：bcdedit /set {current} safeboot minimal，再 shutdown /r。',
+      open:'msconfig',
+      check:function(){
+        return document.body.classList.contains('safe') && !!SYS.safeBoot;
+      }
+    },
+    {
+      id:7, name:'把电脑救回来', cat:'修复', xp:240,
+      goal:'在安全模式里取消安全引导，重启回到正常桌面。',
+      steps:['打开命令提示符。','输入 bcdedit /deletevalue {current} safeboot，回车。','输入 shutdown /r 重启。'],
+      tip:'也可以再打开系统配置，把「安全引导」的勾去掉，确定后重启。',
+      open:'cmd',
+      check:function(){
+        return !!LV.done[6] && !SYS.safeBoot && !document.body.classList.contains('safe');
+      }
+    }
+  ];
+
+  function byId(id){
+    for(var i = 0; i < LEVELS.length; i++) if(LEVELS[i].id === id) return LEVELS[i];
+    return null;
+  }
+  function doneCount(){ return Object.keys(LV.done).length; }
+  function totalXP(){
+    var n = 0;
+    LEVELS.forEach(function(L){ if(LV.done[L.id]) n += L.xp; });
+    return n;
+  }
+  function allDone(){ return doneCount() >= LEVELS.length; }
+  function trophy(s){
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M7.2 3.8h9.6v4.4a4.8 4.8 0 0 1-9.6 0z"/>' +
+      '<path d="M7.2 5.2H4.5v1.3a3.1 3.1 0 0 0 2.9 3.1M16.8 5.2h2.7v1.3a3.1 3.1 0 0 1-2.9 3.1"/>' +
+      '<path d="M12 13.1v3.6M9 20.2h6M9.9 16.7h4.2v3.5H9.9z"/></svg>';
+  }
+  function fmtDur(ms){
+    if(!ms || ms < 0) return '—';
+    var s = Math.round(ms / 1000), m = Math.floor(s / 60);
+    s = s % 60;
+    if(m >= 60) return Math.floor(m / 60) + ' 时 ' + (m % 60) + ' 分';
+    return m ? (m + ' 分 ' + s + ' 秒') : (s + ' 秒');
+  }
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
+      return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c];
+    });
+  }
+
+  function levelsHTML(){
+    return '<div class="lv">' +
+      '<div class="lv-hero"><div class="lv-badge">' + trophy(24) + '</div>' +
+        '<div class="lv-hero-t"><b>电脑救援队</b><span>7 个关卡 · 从认识桌面到修好系统</span></div>' +
+        '<div class="lv-stat"><b data-lv-pct>0%</b><span data-lv-xp>0 XP</span></div></div>' +
+      '<div class="lv-progress"><i data-lv-bar></i></div>' +
+      '<div class="lv-body"><div class="lv-list" data-lv-list></div><div class="lv-scroll" data-lv-side></div></div>' +
+      '<div class="lv-foot"><span data-lv-msg>进度自动保存 · 做到哪一步就亮到哪一步</span>' +
+        '<button data-lv="reset">重置进度</button></div>' +
+    '</div>';
+  }
+
+  function listHTML(){
+    return LEVELS.map(function(L){
+      var done = !!LV.done[L.id];
+      var cur = L.id === LV.cur && !done;
+      var cls = 'lv-item' + (done ? ' done' : '') + (cur ? ' cur' : '') + (!done && L.id > LV.cur ? ' lock' : '') +
+        (LV.sel === L.id ? ' on' : '');
+      var st = done ? '已完成 · 点击回看' : (cur ? '进行中 · 自动检测' : '未解锁');
+      return '<div class="' + cls + '" data-lvid="' + L.id + '">' +
+        '<div class="lv-num">' + (done ? '✓' : L.id) + '</div>' +
+        '<div class="lv-item-t"><b>' + esc(L.name) + '</b><span>' + st + '</span></div></div>';
+    }).join('');
+  }
+
+  function detailHTML(L){
+    var done = !!LV.done[L.id];
+    var cur = L.id === LV.cur && !done;
+    var stCls = done ? 'ok' : (cur ? 'cur' : '');
+    var stTxt = done ? '已完成' : (cur ? '进行中' : '未解锁');
+    var act;
+    if(done){
+      act = '<div class="lv-block"><b>奖励</b><span>+' + L.xp + ' XP · 这一关已经通过</span></div>' +
+        (allDone() ? '<div class="lv-actions"><button class="lv-btn" data-lv="back">返回通关结算</button></div>' : '');
+    }else if(cur){
+      act = '<div class="lv-actions">' +
+        '<button class="lv-btn primary" data-lv="check">检查完成情况</button>' +
+        '<button class="lv-btn" data-lv="open" data-app="' + L.open + '">打开要用的应用</button></div>';
+    }else{
+      act = '<div class="lv-block"><b>还没解锁</b><span>先完成第 ' + LV.cur + ' 关「' + esc(byId(LV.cur).name) + '」。</span></div>';
+    }
+    return '<div class="lv-detail"><div class="lv-dtop"><span class="lv-chip">第 ' + L.id + ' 关 · ' + L.cat + '</span>' +
+      '<span class="lv-state ' + stCls + '">' + stTxt + '</span></div>' +
+      '<h3>' + esc(L.name) + '</h3>' +
+      '<p class="lv-goal">' + esc(L.goal) + '</p>' +
+      '<div class="lv-block"><b>怎么做</b><ol>' + L.steps.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>' +
+      '<div class="lv-tip"><b>提示</b><span>' + esc(L.tip) + '</span></div>' + act + '</div>';
+  }
+
+  function endingHTML(){
+    var dur = (LV.started && LV.finished) ? fmtDur(LV.finished - LV.started) : '—';
+    return '<div class="lv-end"><div class="cup">' + trophy(40) + '</div>' +
+      '<h3>全部通关！</h3>' +
+      '<p>你从桌面一路走到安全模式，又把它救回来了。<br>这 7 关考的都是真 Windows 里也用得上的操作。</p>' +
+      '<div class="grid">' +
+        '<div class="cell"><b>' + doneCount() + ' / 7</b><span>关卡</span></div>' +
+        '<div class="cell"><b>' + totalXP() + '</b><span>XP</span></div>' +
+        '<div class="cell"><b>' + dur + '</b><span>用时</span></div>' +
+      '</div></div>';
+  }
+
+  function paint(){
+    var win = openWins.levels;
+    if(!win) return;
+    var pct = Math.round(doneCount() / LEVELS.length * 100);
+    var bar = win.querySelector('[data-lv-bar]');
+    if(bar) bar.style.width = pct + '%';
+    var pe = win.querySelector('[data-lv-pct]');
+    if(pe) pe.textContent = pct + '%';
+    var xe = win.querySelector('[data-lv-xp]');
+    if(xe) xe.textContent = totalXP() + ' XP';
+    var list = win.querySelector('[data-lv-list]');
+    if(list) list.innerHTML = listHTML();
+    var side = win.querySelector('[data-lv-side]');
+    if(side){
+      side.innerHTML = (allDone() && LV.sel == null) ? endingHTML() : detailHTML(byId(LV.sel || LV.cur) || LEVELS[0]);
+    }
+    var msg = win.querySelector('[data-lv-msg]');
+    if(msg){
+      msg.textContent = allDone()
+        ? '7 关全部完成 · 进度已保存'
+        : ('已完成 ' + doneCount() + ' / 7 · 当前第 ' + LV.cur + ' 关 · 自动检测中');
+    }
+  }
+
+  function complete(L){
+    if(LV.done[L.id]) return;
+    if(!LV.started) LV.started = Date.now();
+    LV.done[L.id] = Date.now();
+    var next = L.id + 1;
+    while(next <= LEVELS.length && LV.done[next]) next++;
+    LV.cur = next > LEVELS.length ? LEVELS.length : next;
+    if(allDone()) LV.sel = null;
+    else if(LV.sel === L.id) LV.sel = LV.cur;
+    save();
+    toast('✔ 第 ' + L.id + ' 关完成：' + L.name + ' · +' + L.xp + ' XP');
+    if(allDone()){
+      if(!LV.finished){ LV.finished = Date.now(); save(); }
+      setTimeout(function(){
+        toast('全部 7 关通关！打开「闯关」看看记录');
+        if(openWins.levels) focusWin(openWins.levels);
+      }, 1600);
+    }
+    paint();
+  }
+
+  function tick(force){
+    if(!allDone()){
+      var L = byId(LV.cur);
+      if(L){
+        var ok = false;
+        try{ ok = !!L.check(); }catch(e){ ok = false; }
+        if(ok) complete(L);
+        else if(force) toast('还没检测到完成，再看看步骤和提示。');
+      }
+    }
+    if(force) paint();
+  }
+
+  function reset(){
+    askConfirm('重置闯关进度', '7 个关卡会全部变回未完成，确定吗？').then(function(ok){
+      if(!ok) return;
+      LV = { done:{}, cur:1, sel:null, started:0, finished:0 };
+      save();
+      paint();
+      toast('闯关进度已重置');
+    });
+  }
+
+  function levelsSetup(win){
+    var body = win.querySelector('.win-body');
+    if(body) body.style.overflow = 'hidden';
+    win.addEventListener('click', function(e){
+      var it = e.target.closest('[data-lvid]');
+      if(it){
+        var id = +it.dataset.lvid;
+        if(!LV.done[id] && id > LV.cur){ toast('先完成第 ' + LV.cur + ' 关'); return; }
+        LV.sel = id;
+        paint();
+        return;
+      }
+      var b = e.target.closest('[data-lv]');
+      if(!b) return;
+      var a = b.dataset.lv;
+      if(a === 'check') tick(true);
+      else if(a === 'reset') reset();
+      else if(a === 'back'){ LV.sel = null; paint(); }
+      else if(a === 'open'){ if(b.dataset.app) openApp(b.dataset.app); }
+    });
+    paint();
+    if(document.body.classList.contains('mobile') || deskH() < 520){
+      var mx = win.querySelector('[data-c="max"]');
+      if(mx) mx.click();
+    }
+  }
+
+  APPS.levels = { title:'闯关', icon:'levels', w:900, h:640, render:levelsHTML, setup:levelsSetup };
+
+  window.__lv = {
+    state:function(){
+      return { cur:LV.cur, done:Object.keys(LV.done).map(Number), pct:Math.round(doneCount() / LEVELS.length * 100),
+        all:allDone(), xp:totalXP(), started:LV.started, finished:LV.finished,
+        safe:!!SYS.safeBoot, vdisks:(VDISKS || []).length };
+    },
+    open:function(){ openApp('levels'); },
+    check:function(){ tick(true); return this.state(); },
+    reset:function(){ LV = { done:{}, cur:1, sel:null, started:0, finished:0 }; save(); paint(); },
+    sel:function(id){ LV.sel = +id; paint(); }
+  };
+
+  load();
+  setInterval(function(){ if(!document.hidden) tick(false); }, 900);
+  setTimeout(function(){
+    if(!localStorage.getItem(KEY)) toast('新玩法：桌面上多了「闯关」，7 个关卡等你来');
+  }, 2400);
+})();
+
 window.addEventListener('pagehide', function(){ vd2StopStream(true); });
 
 })();
@@ -10779,6 +11102,108 @@ body.dual #desktop{background-size:200% 100%,200% 100%,200% 100%,200% 100%,200% 
 #vd2LiveBar button:hover{background:rgba(255,255,255,.16)}
 @keyframes vd2bp{50%{opacity:.35}}
 
+/* ==================== 闯关 ==================== */
+.lv{height:100%;min-height:0;display:flex;flex-direction:column;background:#1f1f1f;color:#ececec;
+  font:13px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
+.lv-hero{display:flex;align-items:center;gap:12px;padding:10px 14px 8px;
+  background:linear-gradient(180deg,rgba(79,140,255,.14),rgba(79,140,255,0))}
+.lv-badge{width:38px;height:38px;border-radius:11px;flex:0 0 auto;display:grid;place-items:center;
+  background:linear-gradient(135deg,#4f8cff,#a45cff);box-shadow:0 8px 20px rgba(79,140,255,.34)}
+.lv-hero-t b{display:block;font-size:16px;letter-spacing:.2px}
+.lv-hero-t span{display:block;margin-top:2px;font-size:11.5px;color:#98a1af}
+.lv-stat{margin-left:auto;text-align:right}
+.lv-stat b{font-size:19px;color:#8ab4ff;font-weight:700}
+.lv-stat span{display:block;font-size:11px;color:#98a1af;margin-top:1px}
+.lv-progress{height:3px;margin:0 14px 6px;border-radius:2px;background:#2d2d2d;overflow:hidden}
+.lv-progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4f8cff,#a45cff);
+  transition:width .35s ease}
+.lv-body{flex:1;min-height:0;display:flex;border-top:1px solid #2c2c2c}
+.lv-list{width:252px;flex:0 0 252px;overflow:auto;padding:4px 6px;border-right:1px solid #2c2c2c}
+.lv-item{display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:8px;cursor:pointer;
+  border:1px solid transparent}
+.lv-item:hover{background:#262626}
+.lv-item.on{background:#2c2c2c;border-color:#3b3b3b}
+.lv-item.lock{opacity:.44;cursor:default}
+.lv-num{width:22px;height:22px;flex:0 0 auto;border-radius:7px;display:grid;place-items:center;
+  background:#343434;color:#a2aab8;font-size:11.5px;font-weight:700}
+.lv-item.cur .lv-num{background:linear-gradient(135deg,#4f8cff,#a45cff);color:#fff;
+  box-shadow:0 4px 12px rgba(79,140,255,.35)}
+.lv-item.done .lv-num{background:#1d6b3f;color:#b6f5cd}
+.lv-item-t{min-width:0}
+.lv-item-t b{display:block;font-size:12.5px;line-height:1.35;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-item-t span{display:block;font-size:10.5px;line-height:1.35;color:#8b93a1;margin-top:1px}
+.lv-item.done .lv-item-t span{color:#6fce93}
+.lv-item.cur .lv-item-t span{color:#8ab4ff}
+.lv-scroll{flex:1;min-width:0;overflow:auto;padding:12px 16px 10px}
+.lv-dtop{display:flex;align-items:center;gap:10px;margin-bottom:2px}
+.lv-chip{font-size:11px;padding:2px 9px;border-radius:999px;background:rgba(79,140,255,.16);
+  border:1px solid rgba(79,140,255,.4);color:#a8c6ff}
+.lv-state{margin-left:auto;font-size:11.5px;color:#98a1af}
+.lv-state.ok{color:#6fce93}
+.lv-state.cur{color:#8ab4ff}
+.lv-detail h3{font-size:16.5px;margin:5px 0 3px;font-weight:650}
+.lv-goal{font-size:13px;line-height:1.7;color:#d7dbe2;margin:0 0 8px}
+.lv-block{background:#252525;border:1px solid #313131;border-radius:10px;padding:9px 12px;margin-bottom:9px}
+.lv-block>b{display:block;font-size:12px;color:#aab2c0;font-weight:600;margin-bottom:4px}
+.lv-block ol{margin:0;padding-left:18px;color:#cfd4dc;font-size:12.5px;line-height:1.8}
+.lv-tip{display:flex;gap:8px;background:rgba(255,200,61,.07);border-left:3px solid #ffc83d;
+  border-radius:6px;padding:8px 10px;font-size:12.5px;color:#e5d8b0;line-height:1.6;margin-bottom:10px}
+.lv-tip b{color:#ffd76a;flex:0 0 auto}
+.lv-actions{display:flex;gap:9px;align-items:center}
+.lv-btn{height:30px;padding:0 14px;border-radius:6px;border:1px solid #3d3d3d;background:#2d2d2d;
+  color:#e7e7e7;font:12.5px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+.lv-btn:hover{background:#383838}
+.lv-btn.primary{border-color:transparent;background:linear-gradient(135deg,#4f8cff,#7a63ff);color:#fff}
+.lv-btn.primary:hover{filter:brightness(1.08)}
+.lv-wait{margin-top:8px;font-size:11.5px;color:#8b93a1}
+.lv-foot{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #2c2c2c;
+  background:#1c1c1c;color:#8b93a1;font-size:11.5px}
+.lv-foot button{margin-left:auto;height:26px;padding:0 11px;border-radius:5px;border:1px solid #3a3a3a;
+  background:#262626;color:#c9ced6;font-size:11.5px;cursor:pointer}
+.lv-foot button:hover{background:#333}
+body.mobile .lv-list{width:154px;flex:0 0 154px;padding:4px}
+body.mobile .lv-item{gap:7px;padding:4px 6px}
+body.mobile .lv-item-t span{display:none}
+body.mobile .lv-num{width:20px;height:20px;font-size:11px}
+body.mobile .lv-hero{padding:8px 10px 6px;gap:8px}
+body.mobile .lv-badge{width:32px;height:32px;border-radius:9px}
+body.mobile .lv-hero-t b{font-size:14.5px}
+body.mobile .lv-hero-t span{display:none}
+body.mobile .lv-stat b{font-size:17px}
+body.mobile .lv-scroll{padding:9px 12px 8px}
+body.mobile .lv-detail h3{font-size:15px}
+body.mobile .lv-goal{font-size:12.5px}
+body.mobile .lv-block ol{font-size:12px;line-height:1.7}
+body.mobile .lv-tip{font-size:12px}
+@media (max-height:560px){
+  .lv-hero{padding:6px 10px 4px;gap:8px}
+  .lv-badge{width:30px;height:30px;border-radius:8px}
+  .lv-hero-t b{font-size:14px}
+  .lv-hero-t span{display:none}
+  .lv-progress{margin:0 10px 4px}
+  .lv-scroll{padding:8px 12px 6px}
+  .lv-detail h3{font-size:14.5px;margin:3px 0 2px}
+  .lv-goal{font-size:12px;line-height:1.55;margin-bottom:6px}
+  .lv-block{padding:7px 10px;margin-bottom:7px}
+  .lv-block ol{font-size:11.5px;line-height:1.65;padding-left:15px}
+  .lv-tip{padding:6px 8px;font-size:11.5px;line-height:1.5;margin-bottom:7px}
+  .lv-actions{position:sticky;bottom:-6px;padding:7px 0 2px;
+    background:linear-gradient(180deg,rgba(31,31,31,0),#1f1f1f 35%)}
+  .lv-btn{height:28px}
+  .lv-foot{padding:5px 10px;font-size:11px}
+}
+.lv-end{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  min-height:300px;padding:20px 10px}
+.lv-end .cup{width:74px;height:74px;border-radius:24px;display:grid;place-items:center;margin-bottom:14px;
+  background:linear-gradient(135deg,rgba(79,140,255,.22),rgba(164,92,255,.22));
+  border:1px solid rgba(138,180,255,.35);box-shadow:0 12px 34px rgba(79,140,255,.25)}
+.lv-end h3{font-size:20px;margin:0 0 8px}
+.lv-end p{color:#aab2c0;font-size:12.5px;line-height:1.8;margin:0 0 16px}
+.lv-end .grid{display:grid;grid-template-columns:repeat(3,minmax(90px,1fr));gap:10px;width:100%;max-width:420px}
+.lv-end .cell{background:#262626;border:1px solid #333;border-radius:10px;padding:10px 8px}
+.lv-end .cell b{display:block;font-size:18px;color:#8ab4ff}
+.lv-end .cell span{display:block;font-size:11px;color:#8b93a1;margin-top:3px}
+
 </style>
 </body>
 </html>
@@ -10799,3 +11224,4 @@ if(/[?&]auto/.test(location.search)){
   })();
 }
 </script>
+
